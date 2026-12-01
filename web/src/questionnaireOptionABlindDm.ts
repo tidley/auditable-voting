@@ -73,8 +73,12 @@ const OPTION_A_BLIND_DM_READ_PRIORITY_RELAYS = [
 const OPTION_A_BLIND_DM_REJECTING_RELAYS = new Set([
   "wss://relay.nostr.info",
 ]);
+// Relays that accept writes but refuse the kind-1059 `#p` inbox read unless we
+// complete NIP-42. Excluding them from reads keeps a voter from waiting on a
+// subscription that can never deliver a credential.
 const OPTION_A_BLIND_DM_AUTH_REQUIRED_READ_RELAYS = new Set([
   "wss://nip17.com",
+  "wss://relay.nostr.net",
 ]);
 const OPTION_A_BLIND_DM_READ_UNINDEXED_TAG_RELAYS = new Set([
   "wss://relay.damus.io",
@@ -744,6 +748,10 @@ type SharedGiftWrapListener = {
   onError?: (error: Error) => void;
 };
 
+type SharedGiftWrapAuthSigner = (
+  template: { kind: number; created_at: number; tags: string[][]; content: string },
+) => Promise<NostrEvent>;
+
 type SharedGiftWrapInbox = {
   recipientNpub: string;
   recipientHex: string;
@@ -754,6 +762,18 @@ type SharedGiftWrapInbox = {
   subscription: { close: (reason?: string) => Promise<void> | void } | null;
   startPromise: Promise<void> | null;
   restartTimer: ReturnType<typeof globalThis.setTimeout> | null;
+  /**
+   * NIP-42 signer bound to THIS inbox's recipient identity.
+   *
+   * Relays such as relay.nostr.net require authentication before they will
+   * serve a kind-1059 `#p` inbox filter. Without a signer bound here,
+   * nostr-tools reports `auth-required: ...` through onclose, which the app
+   * treats as a retryable failure and retries forever without ever answering
+   * AUTH — the credential never arrives and the voter's submit stays disabled.
+   * It must be per-inbox: one relay socket shared across identities cannot
+   * carry two different AUTH identities.
+   */
+  authSigner: SharedGiftWrapAuthSigner | null;
 };
 
 const sharedGiftWrapInboxes = new Map<string, SharedGiftWrapInbox>();
@@ -794,11 +814,31 @@ async function ensureSharedGiftWrapInboxStarted(inbox: SharedGiftWrapInbox) {
       recipientNpub: inbox.recipientNpub,
       relayCount: inbox.relays.length,
     });
+    const authSigner = inbox.authSigner;
+    if (authSigner) {
+      // nostr-tools only auto-authenticates when the CLOSED reason starts with
+      // exactly "auth-required: ". Real relays send "ERROR: auth-required: ...",
+      // so the per-subscription `onauth` path never fires. Binding the signer on
+      // the relay answers the AUTH challenge directly instead.
+      await Promise.all(inbox.relays.map(async (url) => {
+        try {
+          const relay = await pool.ensureRelay(url);
+          relay.onauth = authSigner as never;
+        } catch {
+          // A relay we cannot reach here will fail again on subscribe; the
+          // outer onclose handler reports it.
+        }
+      }));
+    }
     const nextSubscription = pool.subscribeMany(inbox.relays, {
       kinds: [KIND_GIFT_WRAP],
       "#p": [inbox.recipientHex],
       since: Math.round(Date.now() / 1000) - OPTION_A_BLIND_DM_SIGNER_LOOKBACK_SECONDS,
     }, {
+      // Answer NIP-42 so relays that gate kind-1059 `#p` inbox reads (for
+      // example relay.nostr.net) serve the credential instead of closing the
+      // subscription with `auth-required`.
+      ...(authSigner ? { onauth: authSigner } : {}),
       onevent: (event) => {
         const current = sharedGiftWrapInboxes.get(inbox.recipientHex);
         if (!current) {
@@ -829,14 +869,26 @@ async function ensureSharedGiftWrapInboxStarted(inbox: SharedGiftWrapInbox) {
         }
         current.subscription = null;
         const errors = reasons.filter((reason) => !reason.startsWith("closed by caller") && !reason.startsWith("shared inbox restarting"));
-        if (errors.length > 0) {
-          recordRelayCloseReasons(errors);
-          const error = new Error(errors.join("; "));
-          for (const listener of current.listeners.values()) {
-            listener.onError?.(error);
-          }
-          scheduleSharedGiftWrapInboxRestart(inbox.recipientHex);
+        if (errors.length === 0) {
+          return;
         }
+        recordRelayCloseReasons(errors);
+        const authRequired = errors.some((reason) => /auth-required/i.test(reason));
+        const error = new Error(errors.join("; "));
+        for (const listener of current.listeners.values()) {
+          listener.onError?.(error);
+        }
+        if (authRequired && current.authSigner) {
+          // The relay is ready to serve this inbox once we authenticate, and we
+          // have just been told so. Re-issue immediately rather than waiting out
+          // the blind retry window: that delay is what leaves a voter staring at
+          // a disabled Submit while the credential sits waiting on the relay.
+          void ensureSharedGiftWrapInboxStarted(current).catch(() => {
+            scheduleSharedGiftWrapInboxRestart(inbox.recipientHex);
+          });
+          return;
+        }
+        scheduleSharedGiftWrapInboxRestart(inbox.recipientHex);
       },
     });
     const current = sharedGiftWrapInboxes.get(inbox.recipientHex);
@@ -859,6 +911,7 @@ async function attachSharedGiftWrapInbox(input: {
   recipientHex: string;
   relays: string[];
   listener: SharedGiftWrapListener;
+  authSigner?: SharedGiftWrapAuthSigner | null;
 }) {
   const key = input.recipientHex;
   let inbox = sharedGiftWrapInboxes.get(key);
@@ -873,10 +926,14 @@ async function attachSharedGiftWrapInbox(input: {
       subscription: null,
       startPromise: null,
       restartTimer: null,
+      authSigner: input.authSigner ?? null,
     };
     sharedGiftWrapInboxes.set(key, inbox);
   } else {
     inbox.recipientNpub = input.recipientNpub;
+    if (input.authSigner) {
+      inbox.authSigner = input.authSigner;
+    }
     const mergedRelays = normalizeRelaysRust([...input.relays, ...inbox.relays]);
     if (!relayListsEqual(mergedRelays, inbox.relays)) {
       inbox.relays = mergedRelays;
@@ -1981,6 +2038,9 @@ function createSignerGiftWrapSubscription<T>(input: {
         recipientNpub,
         recipientHex,
         relays,
+        authSigner: input.signer.signEvent
+          ? async (template) => (await input.signer.signEvent(template)) as unknown as NostrEvent
+          : null,
         listener: {
           id: `${input.stage}:${recipientHex}:${crypto.randomUUID()}`,
           onEvent: (event) => {
@@ -2094,6 +2154,7 @@ function createSecretKeyGiftWrapSubscription<T>(input: {
         recipientNpub,
         recipientHex,
         relays,
+        authSigner: async (template) => finalizeEvent(template, secretKey) as unknown as NostrEvent,
         listener: {
           id: `${input.stage}:${recipientHex}:${crypto.randomUUID()}`,
           onEvent: handleEvent,
