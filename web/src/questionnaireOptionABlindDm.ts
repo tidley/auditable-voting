@@ -1,5 +1,5 @@
 import { gzipSync, gunzipSync, strFromU8, strToU8 } from "fflate";
-import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip19, nip44, type Filter, type NostrEvent } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip19, nip44, type EventTemplate, type Filter, type NostrEvent, type VerifiedEvent } from "nostr-tools";
 import { publishToRelaysStaggered, queueNostrPublish } from "./nostrPublishQueue";
 import { questionnaireDefinitionHash } from "./questionnaireDefinitionReference";
 import {
@@ -46,6 +46,9 @@ const OPTION_A_BLIND_DM_MAX_WAIT_MS = 1500;
 const OPTION_A_BLIND_DM_STAGGER_MS = 250;
 const OPTION_A_BLIND_DM_MIN_PUBLISH_INTERVAL_MS = 300;
 const ONE_DAY_SECONDS = 24 * 60 * 60;
+// Must match the range used by randomNow(): gift-wraps can be backdated by up
+// to a full day, so every read window has to start behind that ceiling.
+const OPTION_A_BLIND_DM_MAX_BACKDATE_SECONDS = ONE_DAY_SECONDS;
 const SEVEN_DAYS_SECONDS = 7 * 24 * 60 * 60;
 const OPTION_A_BLIND_DM_SIGNER_LOOKBACK_SECONDS = SEVEN_DAYS_SECONDS;
 const OPTION_A_BLIND_DM_SIGNER_DECRYPT_LIMIT = 40;
@@ -748,9 +751,7 @@ type SharedGiftWrapListener = {
   onError?: (error: Error) => void;
 };
 
-type SharedGiftWrapAuthSigner = (
-  template: { kind: number; created_at: number; tags: string[][]; content: string },
-) => Promise<NostrEvent>;
+type SharedGiftWrapAuthSigner = (template: EventTemplate) => Promise<VerifiedEvent>;
 
 type SharedGiftWrapInbox = {
   recipientNpub: string;
@@ -833,7 +834,15 @@ async function ensureSharedGiftWrapInboxStarted(inbox: SharedGiftWrapInbox) {
     const nextSubscription = pool.subscribeMany(inbox.relays, {
       kinds: [KIND_GIFT_WRAP],
       "#p": [inbox.recipientHex],
-      since: Math.round(Date.now() / 1000) - OPTION_A_BLIND_DM_SIGNER_LOOKBACK_SECONDS,
+      // Gift-wraps are signed with `randomNow()`, which backdates created_at by
+      // up to ONE_DAY_SECONDS. A window anchored at the live clock therefore
+      // starts AFTER the events it is looking for and the relay correctly
+      // answers EOSE with zero events — the credential exists, is readable by
+      // anyone who asks without `since`, and can never reach the voter. Anchor
+      // the window behind the whole backdating ceiling.
+      since: Math.round(Date.now() / 1000)
+        - OPTION_A_BLIND_DM_SIGNER_LOOKBACK_SECONDS
+        - OPTION_A_BLIND_DM_MAX_BACKDATE_SECONDS,
     }, {
       // Answer NIP-42 so relays that gate kind-1059 `#p` inbox reads (for
       // example relay.nostr.net) serve the credential instead of closing the
@@ -2039,7 +2048,8 @@ function createSignerGiftWrapSubscription<T>(input: {
         recipientHex,
         relays,
         authSigner: input.signer.signEvent
-          ? async (template) => (await input.signer.signEvent(template)) as unknown as NostrEvent
+          ? (async (template: EventTemplate) =>
+              (await input.signer.signEvent(template)) as unknown as VerifiedEvent)
           : null,
         listener: {
           id: `${input.stage}:${recipientHex}:${crypto.randomUUID()}`,
@@ -2154,7 +2164,8 @@ function createSecretKeyGiftWrapSubscription<T>(input: {
         recipientNpub,
         recipientHex,
         relays,
-        authSigner: async (template) => finalizeEvent(template, secretKey) as unknown as NostrEvent,
+        authSigner: async (template: EventTemplate) =>
+          finalizeEvent(template, secretKey) as unknown as VerifiedEvent,
         listener: {
           id: `${input.stage}:${recipientHex}:${crypto.randomUUID()}`,
           onEvent: handleEvent,

@@ -38,6 +38,16 @@ function summarise(raw: string, dir: "sent" | "recv") {
 }
 
 function attachRelayLogging(page: Page, who: string) {
+  // Enable the app's existing (redacted) Option-A stage logs so a failing run
+  // says which side of admission stalled, not just "nothing appeared".
+  void page.addInitScript(() => {
+    (globalThis as Record<string, unknown>).__AUDITABLE_VOTING_DEBUG_OPTION_A = true;
+  });
+  page.on("console", (m) => {
+    if (/\[OptionA\]\[(DM|coordinator|voter)\]/.test(m.text())) {
+      relayLog.push({ who, type: "APP_STAGE", detail: m.text().slice(0, 200) });
+    }
+  });
   page.on("websocket", (ws) => {
     ws.on("framesent", (f) => {
       const raw = typeof f.payload === "string" ? f.payload : "binary";
@@ -70,8 +80,8 @@ function attachRelayLogging(page: Page, who: string) {
       // Record WHICH gift-wraps actually arrive (id + p tag only, never content).
       // Without this the run cannot distinguish "relay never delivered" from
       // "delivered but the app could not decrypt it".
-      if (Array.isArray(msg) && String(msg[0]) === "EVENT" && msg[1] && typeof msg[1] === "object") {
-        const ev = msg[1] as { id?: string; kind?: number; tags?: string[][] };
+      if (Array.isArray(msg) && String(msg[0]) === "EVENT" && msg[2] && typeof msg[2] === "object") {
+        const ev = msg[2] as { id?: string; kind?: number; tags?: string[][] };
         if (ev.kind === 1059) {
           relayLog.push({
             who, url: ws.url(), type: "EVENT_1059",
@@ -165,31 +175,42 @@ test("DIAGNOSE: where the email admission credential is lost on real relays", as
   attachRelayLogging(voter, "voter");
 
   await voter.goto(voteUrlUnderTest);
-  await expect(voter.getByLabel("Admission code character 1 of 10", { exact: true }).or(
-    voter.getByRole("button", { name: "Start", exact: true }),
-  )).toBeVisible({ timeout: 120_000 });
-
   const start = voter.getByRole("button", { name: "Start", exact: true });
+  const admissionInput = voter.getByLabel("Admission code character 1 of 10", { exact: true });
+  await expect(admissionInput.or(start)).toBeVisible({ timeout: 120_000 });
+
   if (await start.isVisible().catch(() => false)) {
     await start.click();
   }
-  await expect(voter.getByLabel("Admission code character 1 of 10", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(admissionInput).toBeVisible({ timeout: 60_000 });
   for (let i = 0; i < resident.code.length; i += 1) {
     await voter.getByLabel(`Admission code character ${i + 1} of 10`, { exact: true }).fill(resident.code[i] ?? "");
   }
   await voter.getByRole("button", { name: "Use admission code", exact: true }).click();
 
-  // Sample the voter's own status text while we wait: this is the field the
-  // product shows the resident, so it says which side of the flow stalled.
+  // The landing view renders Start instead of the questionnaire and suppresses
+  // the status area, so the credential message cannot appear while we sit on it.
+  // Submit the code, then leave the landing view; credential receipt still
+  // happens in the background.
+  const startAgain = voter.getByRole("button", { name: "Start", exact: true });
+  await expect(startAgain.or(voter.getByText("Ballot credential received.", { exact: false }))).toBeVisible({ timeout: 60_000 });
+  if (await startAgain.isVisible().catch(() => false)) {
+    await startAgain.click();
+  }
+
   const samples: string[] = [];
-  const deadline = Date.now() + 180_000;
   let credentialSeen = false;
-  while (Date.now() < deadline) {
-    const statusText = await voter.locator('[role="status"], .simple-voter-note, p').allInnerTexts().catch(() => [] as string[]);
-    const joined = statusText.join(" | ").replace(/\s+/g, " ").slice(0, 400);
-    if (joined && samples[samples.length - 1] !== joined) samples.push(joined);
-    if (/Ballot credential received/i.test(joined)) { credentialSeen = true; break; }
-    await voter.waitForTimeout(5000);
+  let journeyError: unknown = null;
+  try {
+    await expect(voter.getByText("Ballot credential received.", { exact: false })).toBeVisible({ timeout: 180_000 });
+    credentialSeen = true;
+    await voter.getByRole("button", { name: "Yes", exact: true }).click();
+    const submit = voter.getByRole("button", { name: "Submit", exact: true });
+    await expect(submit).toBeEnabled({ timeout: 30_000 });
+    await submit.click();
+    await expect(voter.getByRole("heading", { name: "Vote receipt", exact: true })).toBeVisible({ timeout: 120_000 });
+  } catch (error) {
+    journeyError = error;
   }
 
   const voterDebug = await voter.evaluate(() => {
@@ -222,5 +243,6 @@ test("DIAGNOSE: where the email admission credential is lost on real relays", as
   await voterContext.close();
   await coordinatorContext.close();
 
+  if (journeyError) throw journeyError;
   expect(credentialSeen, "voter never received a ballot credential on real relays").toBe(true);
 });
