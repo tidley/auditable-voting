@@ -818,6 +818,7 @@ describe("questionnaireOptionABlindDm", () => {
 
     expect(relays).toEqual([
       "wss://vm-1734.lnvps.cloud/",
+      "wss://relay.nostr.net",
       "wss://nostr.bitcoiner.social",
       "wss://relay.nos.social",
     ]);
