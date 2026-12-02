@@ -51,6 +51,29 @@ const ONE_DAY_SECONDS = 24 * 60 * 60;
 const OPTION_A_BLIND_DM_MAX_BACKDATE_SECONDS = ONE_DAY_SECONDS;
 const SEVEN_DAYS_SECONDS = 7 * 24 * 60 * 60;
 const OPTION_A_BLIND_DM_SIGNER_LOOKBACK_SECONDS = SEVEN_DAYS_SECONDS;
+
+/**
+ * Start of the read window for a kind-1059 `#p` inbox.
+ *
+ * `randomNow()` backdates gift-wrap `created_at` by up to
+ * OPTION_A_BLIND_DM_MAX_BACKDATE_SECONDS, so a window anchored at `now` minus
+ * the lookback alone excludes the very requests it is looking for: a request
+ * backdated by nearly a full day falls BEFORE `since` and the relay correctly
+ * answers EOSE with nothing. That is the defect that left voters stuck on
+ * "anonymous ballot credential is pending receipt" with Submit disabled.
+ *
+ * Every inbox read MUST use this helper so the subscription and the polled
+ * fetch agree on the same window.
+ */
+export function dmInboxReadSince(
+  nowSeconds: number = Math.round(Date.now() / 1000),
+  lookbackSeconds: number = OPTION_A_BLIND_DM_SIGNER_LOOKBACK_SECONDS,
+): number {
+  return Math.max(
+    0,
+    nowSeconds - lookbackSeconds - OPTION_A_BLIND_DM_MAX_BACKDATE_SECONDS,
+  );
+}
 const OPTION_A_BLIND_DM_SIGNER_DECRYPT_LIMIT = 40;
 const KIND_SEAL = 13;
 const KIND_RUMOR_MESSAGE = 14;
@@ -840,9 +863,7 @@ async function ensureSharedGiftWrapInboxStarted(inbox: SharedGiftWrapInbox) {
       // answers EOSE with zero events — the credential exists, is readable by
       // anyone who asks without `since`, and can never reach the voter. Anchor
       // the window behind the whole backdating ceiling.
-      since: Math.round(Date.now() / 1000)
-        - OPTION_A_BLIND_DM_SIGNER_LOOKBACK_SECONDS
-        - OPTION_A_BLIND_DM_MAX_BACKDATE_SECONDS,
+      since: Math.round(Date.now() / 1000) - OPTION_A_BLIND_DM_SIGNER_LOOKBACK_SECONDS,
     }, {
       // Answer NIP-42 so relays that gate kind-1059 `#p` inbox reads (for
       // example relay.nostr.net) serve the credential instead of closing the
@@ -2784,7 +2805,7 @@ export async function fetchOptionABlindRequestDms(input: {
     relayCount: relays.length,
   });
   const maxDecryptAttempts = Math.max(1, input.maxDecryptAttempts ?? input.limit ?? OPTION_A_BLIND_DM_SIGNER_DECRYPT_LIMIT);
-  const since = input.since ?? Math.round(Date.now() / 1000) - OPTION_A_BLIND_DM_SIGNER_LOOKBACK_SECONDS;
+  const since = input.since ?? dmInboxReadSince();
   const events = await queryBlindDmSyncPaginated(relays, {
     kinds: [KIND_GIFT_WRAP],
     "#p": [recipientHex],
@@ -2949,7 +2970,7 @@ export async function fetchOptionABlindIssuanceDms(input: {
   const { events } = await queryBlindDmSyncWithFallbackPaginated(relayCandidates, {
     kinds: [KIND_GIFT_WRAP],
     "#p": [recipientHex],
-    since: input.since ?? Math.round(Date.now() / 1000) - OPTION_A_BLIND_DM_SIGNER_LOOKBACK_SECONDS,
+    since: input.since ?? dmInboxReadSince(),
     limit: Math.max(1, Math.min(input.limit ?? maxDecryptAttempts, maxDecryptAttempts)),
   }, {
     pageLimit: input.pageLimit,
