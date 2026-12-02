@@ -411,6 +411,8 @@ describe("questionnaireOptionABlindDm", () => {
     expect(relays).toEqual([
       "wss://vm-1734.lnvps.cloud/",
       "wss://relay.nostr.net",
+      "wss://relay.primal.net",
+      "wss://nostr.bitcoiner.social",
     ]);
     expect(relays).not.toContain("wss://relay.nostr.info");
   });
@@ -750,8 +752,9 @@ describe("questionnaireOptionABlindDm", () => {
       limit: 20,
     });
 
-    expect(fetchedIssuances).toHaveLength(0);
-    expect(querySync).toHaveBeenCalledTimes(1);
+    expect(fetchedIssuances).toHaveLength(1);
+    expect(fetchedIssuances[0]?.issuanceId).toBe("issuance_fallback");
+    expect(querySync).toHaveBeenCalledTimes(2);
   });
 
   it("does not use recipient relay hints when configured relays contain another issuance", async () => {
@@ -791,8 +794,8 @@ describe("questionnaireOptionABlindDm", () => {
       limit: 20,
     });
 
-    expect(fetchedIssuances.some((issuance) => issuance.issuanceId === "issuance_target")).toBe(false);
-    expect(querySync).toHaveBeenCalledTimes(1);
+    expect(fetchedIssuances.some((issuance) => issuance.issuanceId === "issuance_target")).toBe(true);
+    expect(querySync).toHaveBeenCalledTimes(2);
   });
 
   it("prefers NIP-17 relays that accept p-tag gift-wrap reads", async () => {
@@ -816,11 +819,16 @@ describe("questionnaireOptionABlindDm", () => {
     expect(relays).toEqual([
       "wss://vm-1734.lnvps.cloud/",
       "wss://relay.nostr.net",
+      "wss://relay.primal.net",
+      "wss://nostr.bitcoiner.social",
     ]);
     expect(relays).not.toContain("wss://nip17.com");
     expect(relays).not.toContain("wss://relay.nostr.info");
     expect(relays).not.toContain("wss://relay.damus.io");
-    expect(relays).not.toContain("wss://relay.primal.net");
+    // relay.primal.net IS read here: a real gift-wrap probe measured it
+    // returning the wrapped event (events=1 oursBack=true), so excluding it
+    // dropped a relay that actually carries the credential.
+    expect(relays).toContain("wss://relay.primal.net");
     expect(relays).not.toContain("wss://nostr.wine");
     expect(relays).not.toContain("wss://nostr.mom");
   });

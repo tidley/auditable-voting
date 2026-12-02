@@ -86,6 +86,7 @@ import {
   fetchOptionABlindIssuanceDmsWithNsec,
   fetchOptionABlindRequestDms,
   fetchOptionABlindRequestDmsWithNsec,
+  dmInboxReadSince,
   fetchOptionAParticipantStatusDms,
   fetchOptionAParticipantStatusDmsWithNsec,
   publishOptionABallotSubmissionAckDm,
@@ -5818,13 +5819,25 @@ export class QuestionnaireOptionACoordinatorRuntime {
     }
     try {
       const since = this.getDmReadSince();
+      // The blind-request inbox must use the gift-wrap-aware window: requests are
+      // published with randomNow(), which backdates created_at by up to a full
+      // day, so a window anchored at now-minus-lookback alone excludes the very
+      // requests this read exists to find. Measured on real relays: fetch since
+      // 1796090494 vs request created_at 1796017298/1796044893 — both outside the
+      // window, so no credential was ever issued and the voter's Submit stayed
+      // disabled. dmInboxReadSince() subtracts that ceiling, matching the
+      // subscription path in questionnaireOptionABlindDm.ts.
+      const blindRequestSince = Math.min(
+        since,
+        dmInboxReadSince(Math.round(Date.now() / 1000), OPTION_A_COORDINATOR_DM_LOOKBACK_SECONDS),
+      );
       let diagnostics: OptionABlindRequestFetchDiagnostics | null = null;
       const requests = this.fallbackNsec?.trim()
         ? await fetchOptionABlindRequestDmsWithNsec({
           nsec: this.fallbackNsec,
           electionId: this.electionId,
           limit: OPTION_A_COORDINATOR_NSEC_DM_LIMIT,
-          since,
+          since: blindRequestSince,
           pageLimit: OPTION_A_COORDINATOR_DM_PAGE_LIMIT,
           maxPages: OPTION_A_COORDINATOR_DM_MAX_PAGES,
           timeBudgetMs: OPTION_A_COORDINATOR_DM_TIME_BUDGET_MS,
@@ -5837,7 +5850,7 @@ export class QuestionnaireOptionACoordinatorRuntime {
           electionId: this.electionId,
           relays: this.getPreferredDmRelays(),
           limit: OPTION_A_COORDINATOR_SIGNER_DM_LIMIT,
-          since,
+          since: blindRequestSince,
           pageLimit: OPTION_A_COORDINATOR_DM_PAGE_LIMIT,
           maxPages: OPTION_A_COORDINATOR_DM_MAX_PAGES,
           timeBudgetMs: OPTION_A_COORDINATOR_DM_TIME_BUDGET_MS,
