@@ -492,6 +492,36 @@ submits an answer and checks that the coordinator records the response. A real
 controlled-inbox batch and separate-device redemption remain manual acceptance
 steps.
 
+### Live-relay end-to-end specs (opt-in, never in CI)
+
+Three specs exercise the same journey against the **real public relays** with no
+relay shim, using synthetic residents only. They publish real (test) elections
+to public relays, so they are gated behind `AV_REAL_RELAY_E2E=1` and are skipped
+by a bare `npx playwright test`:
+
+```bash
+cd web
+# local dev build on :5174, real public relays
+AV_REAL_RELAY_E2E=1 npx playwright test --config=playwright.reallocal.config.ts \
+  e2e/real-relay-local.spec.ts
+
+# deployed Pages build, real public relays
+AV_REAL_RELAY_E2E=1 npx playwright test --config=playwright.realrelay.config.ts \
+  e2e/real-relay-admission.spec.ts
+
+# diagnostic: reports which relay never delivered the credential DM
+AV_REAL_RELAY_E2E=1 npx playwright test --config=playwright.reallocal.config.ts \
+  e2e/real-relay-diagnose.spec.ts
+```
+
+These are diagnostic instruments, not gates. They assert on public relay
+behaviour, which can change without notice; a red run means "investigate the
+relays", not necessarily "the app regressed". `real-relay-diagnose` records
+relay frame metadata only (message type, filter kinds, AUTH/CLOSED presence,
+truncated event ids and `p` tags) and never event content. All three record
+video and take screenshots: treat those artifacts as containing synthetic
+admission credentials and do not distribute them as secret-free.
+
 The opt-in provider smoke remains separate and never runs on pull requests:
 `.github/workflows/email-smoke.yml` contains its schedule, credentials boundary
 and single-send safeguards.
