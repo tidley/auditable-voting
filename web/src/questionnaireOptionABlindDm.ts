@@ -104,11 +104,14 @@ const OPTION_A_BLIND_DM_REJECTING_RELAYS = new Set([
 // subscription that can never deliver a credential.
 const OPTION_A_BLIND_DM_AUTH_REQUIRED_READ_RELAYS = new Set([
   "wss://nip17.com",
-  "wss://relay.nostr.net",
 ]);
-const OPTION_A_BLIND_DM_READ_UNINDEXED_TAG_RELAYS = new Set([
+// Relays that accept writes but never return a kind-1059 `#p` read: nostr.info
+// refuses writes, nostr.wine is signup-only, damus.io and nostr.mom did not
+// connect at all. relay.primal.net is deliberately NOT here — a real gift-wrap
+// probe measured it returning `events=1 oursBack=true`, so excluding it removed
+// a relay that actually carries the credential.
+const OPTION_A_BLIND_DM_UNUSABLE_READ_RELAYS = new Set([
   "wss://relay.damus.io",
-  "wss://relay.primal.net",
   "wss://nostr.wine",
   "wss://nostr.mom",
 ]);
@@ -733,11 +736,25 @@ function orderBlindDmReadRelays(relays: string[]) {
     add(relay);
   }
   for (const relay of normalized) {
-    if (!OPTION_A_BLIND_DM_READ_UNINDEXED_TAG_RELAYS.has(relay)) {
+    if (!OPTION_A_BLIND_DM_UNUSABLE_READ_RELAYS.has(relay)) {
       add(relay);
     }
   }
   return ordered;
+}
+
+/**
+ * Whether a relay should be used for a kind-1059 `#p` inbox read.
+ *
+ * Kept as a named export so the classifier can be tested against the
+ * relay behaviour measured with a real gift-wrap probe rather than against
+ * the constant definitions.
+ */
+export function isBlindDmInboxReadRelay(relay: string): boolean {
+  const normalized = normalizeRelaysRust([relay])[0] ?? relay;
+  return !OPTION_A_BLIND_DM_REJECTING_RELAYS.has(normalized)
+    && !OPTION_A_BLIND_DM_UNUSABLE_READ_RELAYS.has(normalized)
+    && !OPTION_A_BLIND_DM_AUTH_REQUIRED_READ_RELAYS.has(normalized);
 }
 
 function selectPublishRelays(relays: string[]) {

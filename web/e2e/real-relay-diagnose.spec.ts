@@ -67,6 +67,17 @@ function attachRelayLogging(page: Page, who: string) {
             hasE: Boolean((filter as Record<string, unknown>)?.["#e"]),
           });
         }
+        if (kind === "EVENT" && msg[1] && typeof msg[1] === "object") {
+          const ev = msg[1] as { id?: string; kind?: number; tags?: string[][] };
+          if (ev.kind === 1059) {
+            relayLog.push({
+              who, url: ws.url(), type: "SENT_1059",
+              id: String(ev.id ?? "").slice(0, 16),
+              createdAt: Number((ev as { created_at?: number }).created_at ?? 0),
+              p: (ev.tags ?? []).filter((t) => t[0] === "p").map((t) => String(t[1] ?? "").slice(0, 16)),
+            });
+          }
+        }
       }
     });
     ws.on("framereceived", (f) => {
@@ -86,6 +97,7 @@ function attachRelayLogging(page: Page, who: string) {
           relayLog.push({
             who, url: ws.url(), type: "EVENT_1059",
             id: String(ev.id ?? "").slice(0, 16),
+            createdAt: Number((ev as { created_at?: number }).created_at ?? 0),
             p: (ev.tags ?? []).filter((t) => t[0] === "p").map((t) => String(t[1] ?? "").slice(0, 16)),
           });
         }

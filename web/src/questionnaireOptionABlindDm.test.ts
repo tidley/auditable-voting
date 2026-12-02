@@ -818,13 +818,17 @@ describe("questionnaireOptionABlindDm", () => {
 
     expect(relays).toEqual([
       "wss://vm-1734.lnvps.cloud/",
+      "wss://relay.nostr.net",
+      "wss://relay.primal.net",
       "wss://nostr.bitcoiner.social",
-      "wss://relay.nos.social",
     ]);
     expect(relays).not.toContain("wss://nip17.com");
     expect(relays).not.toContain("wss://relay.nostr.info");
     expect(relays).not.toContain("wss://relay.damus.io");
-    expect(relays).not.toContain("wss://relay.primal.net");
+    // relay.primal.net IS read here: a real gift-wrap probe measured it
+    // returning the wrapped event (events=1 oursBack=true), so excluding it
+    // dropped a relay that actually carries the credential.
+    expect(relays).toContain("wss://relay.primal.net");
     expect(relays).not.toContain("wss://nostr.wine");
     expect(relays).not.toContain("wss://nostr.mom");
   });
