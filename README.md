@@ -303,10 +303,17 @@ and set `WEB_BASE_PATH`, for example:
 sudo WEB_BASE_PATH=/auditable-voting/ ./launch-auditable-voting-fips.sh
 ```
 
+## Check live results locally
+
+After building `web/`, run `node web/e2e/live-results-load.mjs web/dist` from the repository root with Node 24 and Playwright Chromium installed. The test serves the build locally and routes WebSockets to a loopback relay. It checks both dashboards at 3, 100, 500 and 1,000 signed ballots, then reloads the auditor. Timings start at the last ballot in each group. This measures results, not simultaneous admissions or public relay capacity.
+
+[Measured results and limits](docs/live-results-check.md). For large rounds, use **Backup**. The automatic copy can exceed the DM size limit. Export admission codes separately before reloading.
+
 ## Limitations
 
 - Relay support for filters, retention, and rate limits varies.
-- The default relay set is intentionally small: public questionnaire relays are separate from private-DM relays, and browser read paths use a tighter subset than publish paths, with per-questionnaire overrides available when needed.
+- Browser ballot DMs default to `relay.primal.net`, `relay.nos.social` and `nostr.bitcoiner.social`. These also carry public events. Relays see recipient metadata, not the encrypted message. Signed private-worker routing is separate.
+- [Live results](docs/project-explainer.md#live-results) use WebSockets. Keep the organiser tab open in Browser only mode. Live counts are not a published result.
 - Browser-local organiser state and keys must be protected by the user.
 - **Backup** exports an encrypted full-state snapshot for the current app namespace, including local questionnaire, invite, response, relay, and actor-state records. Restoring it replaces this device's current namespace state.
 - Account menus, response rows, and backup filenames show a deterministic three-word label from the BIP39 English word list so voters can match a profile, anonymous response identity, or backup quickly. Those words are not a BIP39/NIP-06 recovery mnemonic and cannot restore the private key without the `nsec` or backup file.

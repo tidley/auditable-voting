@@ -303,7 +303,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       }
       const canonicalRows = validation.populated.map((row, index) => draftFromResident(validation.residents[index], row.id));
       setRows(canonicalRows);
-      sheet.forEach((entry) => props.runtime?.addPaperBallotAdmission(entry.admission));
+      props.runtime.addPaperBallotAdmissions(sheet.map((entry) => entry.admission));
       props.onAdmissionsChanged?.();
       setIssued(sheet.map((admission, index) => ({ admission, resident: validation.residents[index] })));
       setCsvErrors([]);
@@ -520,10 +520,10 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
     && !(relayEndpoints.remote && !props.signer);
 
   return <section className="simple-voter-section simple-delivery-panel" aria-label="Resident email admission">
-    <p className="simple-voter-note">Generate printed or email admission codes from the coordinator's computer.</p>
+    <p className="simple-voter-note">Import your list. Generate codes. Print or email them.</p>
     <details className="simple-organiser-disclosure">
       <summary>Storage and privacy</summary>
-      <p className="simple-voter-note">Contact details and codes stay in this browser until export and never enter public voting events. Reload discards plaintext codes but not issued admissions. Exported files are sensitive; delete them after use.</p>
+      <p className="simple-voter-note">Contacts and codes are never public. Export before reloading: codes disappear but stay valid. Keep exports private and delete after use.</p>
     </details>
 
     <details className="simple-organiser-disclosure">
@@ -540,7 +540,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
           spellCheck={false}
         />
       </label>
-      <p className="simple-voter-note">Leave empty to use the local companion. A remote relay sees recipient addresses and admission codes; use only a relay you trust.</p>
+      <p className="simple-voter-note">Leave blank to send locally. Only use a trusted relay: it sees addresses and codes.</p>
     </details>
 
     <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label="Resident table actions">
@@ -552,7 +552,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
     </div>
 
     {hasBundle ? <div className="simple-voter-note" role="status" aria-label="Loaded delivery bundle">
-      Loaded <strong>{deliveryBundle?.count}</strong> recipient{deliveryBundle?.count === 1 ? "" : "s"} from <code>{deliveryBundle?.fileName}</code>. The codes were already generated and registered; sending will not create replacement codes. Export the bundle again before reloading.
+      Loaded <strong>{deliveryBundle?.count}</strong> recipient{deliveryBundle?.count === 1 ? "" : "s"} from <code>{deliveryBundle?.fileName}</code>. Sending reuses these codes. Export before reloading.
     </div> : null}
 
     {rows.length ? <div className="simple-resident-table-wrap">
@@ -612,7 +612,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         </p>
       ) : null}
       <p><strong>Email transport:</strong> {senderCheck === "available" ? "Ready." : senderCheck === "checking" ? "Checking…" : "Not connected."}</p>
-      {!canSend ? <p><strong>Send emails is disabled until the red items above are resolved.</strong></p> : null}
+      {!canSend ? <p><strong>Fix the red items to send emails.</strong></p> : null}
     </div> : null}
 
     {issued.length || hasBundle ? <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label="Local email sender">
@@ -621,8 +621,8 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         {relayEndpoints.remote
           ? <>The remote relay at <code>{relayEndpoints.base}</code> is not reachable. Check the URL, CORS and relay status.</>
           : hostedOrigin
-            ? <>This hosted page cannot reach your local email companion. Export the bundle, open the local coordinator URL, then import the bundle here to send. Or send the exported CSV with <code>scripts/otp-send-email.mjs</code>.</>
-            : <>Local sender not connected. Run <code>npm --prefix web run email:dev</code> and use its local URL to send directly. Export remains available.</>}
+            ? <>Export the bundle. Import it in the local organiser page to send, or use <code>scripts/otp-send-email.mjs</code>.</>
+            : <>Sender offline. Run <code>npm --prefix web run email:dev</code> and open its local URL, or export the bundle.</>}
       </p> : null}
       {senderCheck === "available" && relayEndpoints.remote ? <p className="simple-voter-note">Sending through <code>{relayEndpoints.base}</code>. The relay will see recipient addresses and admission codes.</p> : null}
       {senderCheck === "available" && senderHealth?.transports.length ? <>
@@ -642,7 +642,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
           {sending ? "Sending…" : "Send emails"}
         </button>
       </> : null}
-      {senderCheck === "available" && !senderHealth?.transports.length ? <p className="simple-voter-note">The email sender is running but has no SMTP or cashu.email credentials configured.</p> : null}
+      {senderCheck === "available" && !senderHealth?.transports.length ? <p className="simple-voter-note">Add SMTP or cashu.email credentials to the sender.</p> : null}
     </div> : null}
 
     {!hasBundle ? <>

@@ -824,7 +824,12 @@ describe("questionnaireOptionARuntime", () => {
       responseMode: definition.responseMode,
     });
 
-    await coordinator.processPendingSubmissions(["q1"]);
+    // Admission changes during a relay read must survive the later decision write.
+    const processing = coordinator.processPendingSubmissions(["q1"]);
+    const registryKey = "f".repeat(64);
+    coordinator.addPaperBallotAdmission({ electionId: raceElectionId, registryKey, expiresAt: "2030-01-01T00:00:00Z", state: "available" });
+    await processing;
+    expect(coordinator.getSnapshot()?.paperBallotAdmissions?.[registryKey]?.state).toBe("available");
     expect(readAcceptance(submissionId)?.accepted).toBe(true);
     expect(coordinator.getAcceptedUniqueCount()).toBe(1);
   });
@@ -934,6 +939,23 @@ describe("questionnaireOptionARuntime", () => {
     await recovered.recoverSubmittedBallotFromSelfDm();
     expect(recovered.getSnapshot()?.submission?.submissionId).toBe(submitted?.submissionId);
     expect(recovered.getSnapshot()?.draftResponses).toEqual(submitted?.payload.responses);
+  });
+
+  it("validates a whole admission sheet before saving it once", async () => {
+    const coordinator = new QuestionnaireOptionACoordinatorRuntime(signer(coordinatorNpub), electionId);
+    await coordinator.loginWithSigner({ title: "Runtime", description: "Test", state: "open" });
+    const persist = vi.spyOn(coordinator as any, "persistCoordinatorState");
+    const sheet = Array.from({ length: 1000 }, (_, i) => ({
+      electionId, registryKey: i.toString(16).padStart(64, "0"),
+      expiresAt: "2030-01-01T00:00:00Z", state: "available" as const,
+    }));
+    expect(() => coordinator.addPaperBallotAdmissions([...sheet, { ...sheet[0], electionId: "other" }])).toThrow();
+    expect(persist).not.toHaveBeenCalled();
+    expect(coordinator.getSnapshot()?.paperBallotAdmissions?.[sheet[0].registryKey]).toBeUndefined();
+    coordinator.addPaperBallotAdmissions(sheet);
+    coordinator.addPaperBallotAdmissions(sheet);
+    expect(Object.keys(coordinator.getSnapshot()?.paperBallotAdmissions ?? {})).toHaveLength(1000);
+    expect(persist).toHaveBeenCalledOnce();
   });
 
   it("redeems a paper admission into a blind credential without placing paper identifiers in the ballot", async () => {

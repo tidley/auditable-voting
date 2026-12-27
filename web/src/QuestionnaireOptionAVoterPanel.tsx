@@ -2311,7 +2311,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
           setSignedInNpub(signerNpub);
           setStatus(
             inviteContext.electionId?.trim()
-              ? "Signed in. No invite DM was readable for this questionnaire. Check signer DM permissions (NIP-44 decrypt)."
+              ? "Cannot read the invite. Allow NIP-44 decryption in your signer."
               : "Signed in. No pending questionnaire invites were found.",
           );
           return;
@@ -2383,7 +2383,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
           : pendingInvite
           ? "Signed in as " + deriveActorDisplayId(next.invitedNpub) + "."
           : inviteContext.electionId?.trim()
-            ? "Signed in. No invite DM was readable for this questionnaire. Check signer DM permissions (NIP-44 decrypt)."
+            ? "Cannot read the invite. Allow NIP-44 decryption in your signer."
             : "Signed in as " + deriveActorDisplayId(next.invitedNpub) + ".",
       );
       setRefreshNonce((value) => value + 1);
@@ -2739,7 +2739,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     }
     try {
       if (!autoRequestBlindSigningKeyReady) {
-        setStatus("Loading questionnaire ballot key before requesting a ballot...");
+        setStatus("Loading ballot key…");
         return false;
       }
       const requestSnapshot = ensureLocalSession({ allowInviteMissing: true, allowRelayInviteFetch: true }) ?? runtime.getSnapshot();
@@ -2790,7 +2790,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       setPaperBallotCode("");
       setPaperBallotMasterlistNumber("");
       setActiveInvite(null);
-      setStatus("Admission request sent. Your anonymous ballot credential is pending receipt.");
+      setStatus("Request sent. Waiting for your anonymous ballot…");
       setRefreshNonce((value) => value + 1);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Could not request paper ballot access.");
@@ -3352,7 +3352,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         return;
       }
       if (current.electionId !== currentQuestionnaireId || !autoRequestBlindSigningKeyReady) {
-        setStatus("Loading questionnaire ballot key before requesting a ballot...");
+        setStatus("Loading ballot key…");
         return;
       }
       if (current.submission || current.credentialReady || current.blindRequestSent) {

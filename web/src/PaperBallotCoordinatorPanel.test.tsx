@@ -19,7 +19,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("PaperBallotCoordinatorPanel", () => {
   it("notifies its parent after generating admissions so worker config can sync", async () => {
-    const runtime = { addPaperBallotAdmission: vi.fn() };
+    const runtime = { addPaperBallotAdmissions: vi.fn() };
     const onAdmissionsChanged = vi.fn();
     render(<PaperBallotCoordinatorPanel
       electionId="q_paper"
@@ -33,15 +33,15 @@ describe("PaperBallotCoordinatorPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate printable codes" }));
 
     await waitFor(() => expect(onAdmissionsChanged).toHaveBeenCalledOnce());
-    expect(runtime.addPaperBallotAdmission).toHaveBeenCalledOnce();
+    expect(runtime.addPaperBallotAdmissions).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Generate printable codes" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("already generated"));
-    expect(runtime.addPaperBallotAdmission).toHaveBeenCalledOnce();
+    expect(runtime.addPaperBallotAdmissions).toHaveBeenCalledOnce();
   });
 
   it("shows an expiry error and saves no codes when the expiry has passed", async () => {
     cleanup();
-    const runtime = { addPaperBallotAdmission: vi.fn() };
+    const runtime = { addPaperBallotAdmissions: vi.fn() };
     render(<PaperBallotCoordinatorPanel electionId="q_paper" definition={definition} runtime={runtime as never} />);
 
     fireEvent.change(screen.getByLabelText("Master-list numbers"), { target: { value: "ML-001" } });
@@ -49,11 +49,11 @@ describe("PaperBallotCoordinatorPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate printable codes" }));
 
     expect(await screen.findByText("Code expiry must be in the future.")).toBeTruthy();
-    expect(runtime.addPaperBallotAdmission).not.toHaveBeenCalled();
+    expect(runtime.addPaperBallotAdmissions).not.toHaveBeenCalled();
   });
 
   it('offers a private document in a separate tab and releases its local URL on unmount', async () => {
-    const runtime = { addPaperBallotAdmission: vi.fn() };
+    const runtime = { addPaperBallotAdmissions: vi.fn() };
     const { unmount } = render(<PaperBallotCoordinatorPanel electionId='q_paper' definition={definition} runtime={runtime as never} />);
     fireEvent.change(screen.getByLabelText('Master-list numbers'), { target: { value: 'ML-001' } });
     fireEvent.change(screen.getByLabelText('Code expiry'), { target: { value: '2030-01-01T12:30' } });

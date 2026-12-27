@@ -6,6 +6,22 @@ Start with the canonical [voting workflow and role tutorials](./voting-workflow.
 
 This is the short, public-facing explanation. For the protocol and implementation detail, see [`docs/technical-protocol-note.md`](./technical-protocol-note.md). For the questionnaire-specific protocol reference, see [`docs/questionnaire-blind-token-protocol.md`](./questionnaire-blind-token-protocol.md). The broader [voting protocol specification](./voting-protocol-specification.md) defines the trust boundaries and the shipped configurable general-invite proof-of-work control, including audit-proxy support in worker 0.1.44 or later.
 
+## Live results
+
+Open **Results** or the public audit link. Both listen for this round over WebSockets. No manual refresh is needed.
+
+```mermaid
+flowchart LR
+  R[Public relay] -->|Live events| V[Deduplicate and verify]
+  R -->|Catch up on open, return or periodic recovery| V
+  V -->|Batch| O[Organiser results]
+  V -->|Batch| A[Public audit]
+```
+
+**Large rounds:** Stagger entry. Export codes before reloading. Keep an encrypted **Backup**. A large register may not fit in one recovery DM. [Test results](live-results-check.md).
+
+Each browser checks ballots independently. Live counts can change. Only a published summary is an official snapshot. A private worker's queued votes appear after release.
+
 ## What this system is trying to do
 
 This system separates two things that are usually hard to combine:

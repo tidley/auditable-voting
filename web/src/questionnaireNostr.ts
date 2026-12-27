@@ -41,7 +41,7 @@ export const QUESTIONNAIRE_PRIVATE_INVITE_STATUS_KIND = IMPLEMENTATION_KIND_QUES
 export const QUESTIONNAIRE_RESPONSE_PRIVATE_KIND = IMPLEMENTATION_KIND_QUESTIONNAIRE_RESPONSE_PRIVATE;
 export const QUESTIONNAIRE_RESULT_SUMMARY_KIND = IMPLEMENTATION_KIND_QUESTIONNAIRE_RESULT_SUMMARY;
 const QUESTIONNAIRE_PUBLIC_READ_RELAYS_MAX = 3;
-const QUESTIONNAIRE_PUBLIC_QUERY_MAX_CONCURRENCY = 1;
+const QUESTIONNAIRE_PUBLIC_QUERY_MAX_CONCURRENCY = 3;
 const QUESTIONNAIRE_PUBLIC_QUERY_PAGE_LIMIT = 500;
 const QUESTIONNAIRE_PUBLIC_QUERY_MAX_PAGES = 16;
 const QUESTIONNAIRE_PUBLIC_QUERY_TIME_BUDGET_MS = 6_000;
@@ -53,7 +53,7 @@ const QUESTIONNAIRE_PUBLIC_READ_UNINDEXED_TAG_RELAYS = new Set([
 ]);
 
 let activeQuestionnairePublicQueries = 0;
-let questionnairePublicQueryTail = Promise.resolve();
+const waitingQueries: Array<() => void> = [];
 const questionnairePublicInFlightQueries = new Map<string, Promise<NostrEvent[]>>();
 
 export type QuestionnaireAdmissionAnnouncementEvent = {
@@ -85,22 +85,17 @@ export function getQuestionnaireReadRelays(relays?: string[], maxRelays = QUESTI
 }
 
 async function withQuestionnairePublicQuerySlot<T>(task: () => Promise<T>): Promise<T> {
-  if (QUESTIONNAIRE_PUBLIC_QUERY_MAX_CONCURRENCY !== 1) {
-    throw new Error("Questionnaire public query limiter currently expects max concurrency 1.");
+  if (activeQuestionnairePublicQueries < QUESTIONNAIRE_PUBLIC_QUERY_MAX_CONCURRENCY) {
+    activeQuestionnairePublicQueries += 1;
+  } else {
+    await new Promise<void>((resolve) => waitingQueries.push(resolve));
   }
-  const previous = questionnairePublicQueryTail.catch(() => undefined);
-  let releaseCurrent: () => void = () => undefined;
-  const currentGate = new Promise<void>((resolve) => {
-    releaseCurrent = resolve;
-  });
-  questionnairePublicQueryTail = previous.then(() => currentGate);
-  await previous;
-  activeQuestionnairePublicQueries += 1;
   try {
     return await task();
   } finally {
-    activeQuestionnairePublicQueries = Math.max(0, activeQuestionnairePublicQueries - 1);
-    releaseCurrent();
+    const next = waitingQueries.shift();
+    if (next) next();
+    else activeQuestionnairePublicQueries -= 1;
   }
 }
 
@@ -176,6 +171,9 @@ async function queryQuestionnaireEventsPaginated(input: {
   const timeBudgetMs = Math.max(250, input.timeBudgetMs ?? QUESTIONNAIRE_PUBLIC_QUERY_TIME_BUDGET_MS);
   const startedAt = Date.now();
   const eventsById = new Map<string, NostrEvent>();
+  // Nostr timestamps have one-second precision. Re-read the boundary second
+  // with room for its known ids, or a burst split across pages loses votes.
+  let overlap = 0;
   let until = typeof input.filter.until === "number" ? input.filter.until : undefined;
 
   for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
@@ -188,7 +186,7 @@ async function queryQuestionnaireEventsPaginated(input: {
       {
         ...input.filter,
         ...(until ? { until } : {}),
-        limit: pageLimit,
+        limit: Math.min(requestedLimit, pageLimit + overlap),
       },
       { timeoutMs: remainingMs },
     ).catch(() => [] as NostrEvent[]);
@@ -203,13 +201,14 @@ async function queryQuestionnaireEventsPaginated(input: {
       }
       eventsById.set(event.id, event);
     }
-    if (sortedPage.length < pageLimit) {
+    if (sortedPage.length < pageLimit || (input.truncateToLimit !== false && eventsById.size >= requestedLimit)) {
       break;
     }
     const oldestCreatedAt = Math.min(...sortedPage.map((event) => Number(event.created_at ?? 0)).filter((value) => value > 0));
     if (!Number.isFinite(oldestCreatedAt) || oldestCreatedAt <= 0) {
       break;
     }
+    overlap = sortedPage.filter((event) => event.created_at === oldestCreatedAt).length;
     until = until === oldestCreatedAt && addedCount === 0
       ? oldestCreatedAt - 1
       : oldestCreatedAt;

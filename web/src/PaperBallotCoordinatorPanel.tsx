@@ -59,7 +59,7 @@ export default function PaperBallotCoordinatorPanel(props: {
         setStatus("Enter one or more master-list numbers and a valid future expiry time.");
         return;
       }
-      next.forEach((entry) => props.runtime?.addPaperBallotAdmission(entry.admission));
+      props.runtime.addPaperBallotAdmissions(next.map((entry) => entry.admission));
       props.onAdmissionsChanged?.();
       setSheet([...sheet, ...next]);
       setStatus(`${next.length} printed admission code${next.length === 1 ? "" : "s"} saved. Open or download the printable document now; codes are not retained here after reload.`);

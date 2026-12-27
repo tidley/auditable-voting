@@ -457,6 +457,7 @@ describe("QuestionnaireResultsDashboard", () => {
       />,
     );
 
+    expect(screen.getByText("0/0 accepted (0%) · 1 provisional")).toBeTruthy();
     expect(screen.getAllByText("Ready?").length).toBeGreaterThan(0);
     expect(screen.getByText("100% (1) · 1 live")).toBeTruthy();
   });

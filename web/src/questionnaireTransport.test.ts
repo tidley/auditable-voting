@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { generateSecretKey, nip19, type NostrEvent } from "nostr-tools";
-import { evaluateQuestionnaireBlindAdmissions } from "./questionnaireTransport";
+import { finalizeEvent, generateSecretKey, getPublicKey, nip19, type NostrEvent } from "nostr-tools";
+import { decisionFilter, evaluateQuestionnaireBlindAdmissions } from "./questionnaireTransport";
 import { parseQuestionnaireDefinitionEvent, publishQuestionnaireDefinition } from "./questionnaireNostr";
 import { QUESTIONNAIRE_RESPONSE_MODE_BLIND_TOKEN } from "./questionnaireProtocolConstants";
 import type { QuestionnaireDefinition } from "./questionnaireProtocol";
@@ -13,11 +13,12 @@ import {
 } from "./questionnaireResponsePublish";
 
 const poolPublish = vi.fn();
+const poolQuery = vi.fn().mockResolvedValue([]);
 const queueNostrPublish = vi.fn();
 const publishToRelaysStaggered = vi.fn();
 
 vi.mock("./sharedNostrPool", () => ({
-  getSharedNostrPool: () => ({ publish: poolPublish, querySync: vi.fn() }),
+  getSharedNostrPool: () => ({ publish: poolPublish, querySync: poolQuery }),
 }));
 
 vi.mock("./nostrPublishQueue", () => ({
@@ -96,6 +97,55 @@ function submissionDecision(input: {
 }
 
 describe("questionnaireTransport blind admissions", () => {
+  it("ignores decisions signed by an unrelated key even when they name the organiser", async () => {
+    const organiser = generateSecretKey();
+    const coordinator = nip19.npubEncode(getPublicKey(organiser));
+    const { decision } = submissionDecision({ submissionId: "one", nullifier: "a", accepted: false, createdAt: 1, eventId: "a" });
+    decision.coordinatorPubkey = coordinator;
+    const signed = (key: Uint8Array) => ({ decision, event: finalizeEvent({
+      kind: QUESTIONNAIRE_SUBMISSION_DECISION_KIND, created_at: 1, content: JSON.stringify(decision), tags: [],
+    }, key) });
+    const valid = signed(organiser);
+    const filtered = await decisionFilter()([signed(generateSecretKey()), valid], decision.questionnaireId, coordinator);
+    expect(filtered).toEqual([valid]);
+  });
+
+  it("keeps historical Guardian decisions only during the signed delegation", async () => {
+    const organiser = generateSecretKey();
+    const worker = generateSecretKey();
+    const coordinatorNpub = nip19.npubEncode(getPublicKey(organiser));
+    const { decision } = submissionDecision({ submissionId: "one", nullifier: "a", accepted: false, createdAt: 3, eventId: "a" });
+    decision.coordinatorPubkey = coordinatorNpub;
+    const common = { schemaVersion: 1, delegationId: "test", electionId: decision.questionnaireId,
+      coordinatorNpub, workerNpub: nip19.npubEncode(getPublicKey(worker)) };
+    const control = (kind: number, data: object) => finalizeEvent({
+      kind, tags: [], created_at: 2, content: JSON.stringify({ ...common, ...data }),
+    }, organiser);
+    const grant = control(31994, { type: "worker_delegation", capabilities: ["publish_submission_decisions"], controlRelays: [],
+      issuedAt: new Date(2000).toISOString(), expiresAt: new Date(5000).toISOString() });
+    poolQuery.mockResolvedValue([grant]);
+    const entries = [1, 3, 4, 6].map((created_at) => ({ decision, event: finalizeEvent({
+      kind: QUESTIONNAIRE_SUBMISSION_DECISION_KIND, tags: [], created_at, content: JSON.stringify(decision),
+    }, worker) }));
+    expect(await decisionFilter()(entries, common.electionId, coordinatorNpub)).toEqual([entries[1], entries[2]]);
+    poolQuery.mockResolvedValue([grant, control(31995, {
+      type: "worker_delegation_revocation", revokedAt: new Date(4000).toISOString(),
+    })]);
+    expect(await decisionFilter()(entries, common.electionId, coordinatorNpub)).toEqual([]);
+    poolQuery.mockRejectedValueOnce(new Error("unavailable"));
+    expect(await decisionFilter()(entries, common.electionId, coordinatorNpub)).toEqual([]);
+    poolQuery.mockResolvedValue([]);
+  });
+
+  it("counts a confirmed submission before a conflicting earlier response, once", () => {
+    const earlier = blindResponse({ responseId: "old", nullifier: "same", createdAt: 1, eventId: "earlier" });
+    const confirmed = blindResponse({ responseId: "new", nullifier: "same", createdAt: 2, eventId: "confirmed" });
+    const decision = submissionDecision({ submissionId: "new", nullifier: "same", accepted: true, createdAt: 3, eventId: "decision" });
+    const result = evaluateQuestionnaireBlindAdmissions({ entries: [earlier, confirmed], decisionEntries: [decision] });
+    expect(result.accepted.map(({ event }) => event.id)).toEqual(["confirmed"]);
+    expect(result.rejected[0].rejectionReason).toBe("duplicate_nullifier");
+  });
+
   it("accepts first response and rejects later duplicate nullifier", () => {
     const first = blindResponse({
       responseId: "resp-1",
@@ -348,7 +398,7 @@ describe("questionnaireTransport blind admissions", () => {
     const result = evaluateQuestionnaireBlindAdmissions({
       entries: [response],
       decisionEntries: [invalid],
-      proofVerdicts: [["resp-1", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }]],
+      proofVerdicts: [[response.event.id, { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }]],
     });
 
     expect(result.accepted).toHaveLength(1);
@@ -385,7 +435,7 @@ describe("questionnaireTransport tri-state proof fold (fail-closed)", () => {
 
     const result = evaluateQuestionnaireBlindAdmissions({
       entries: [response],
-      proofVerdicts: [["resp-1", unknownVerdict]],
+      proofVerdicts: [[response.event.id, unknownVerdict]],
     });
 
     expect(result.accepted).toHaveLength(0);
@@ -404,11 +454,22 @@ describe("questionnaireTransport tri-state proof fold (fail-closed)", () => {
 
     const result = evaluateQuestionnaireBlindAdmissions({
       entries: [response],
-      proofVerdicts: [["resp-1", invalidVerdict]],
+      proofVerdicts: [[response.event.id, invalidVerdict]],
     });
 
     expect(result.accepted).toHaveLength(0);
     expect(result.rejected).toHaveLength(1);
+    expect(result.rejected[0].rejectionReason).toBe("invalid_token_proof");
+  });
+
+  it("does not reuse a verified proof for another event claiming the same response ID", () => {
+    const first = blindResponse({ responseId: "same", nullifier: "a", createdAt: 1, eventId: "first" });
+    const second = blindResponse({ responseId: "same", nullifier: "b", createdAt: 2, eventId: "second" });
+    const result = evaluateQuestionnaireBlindAdmissions({
+      entries: [first, second],
+      proofVerdicts: [[first.event.id, invalidVerdict], [second.event.id, validVerdict]],
+    });
+    expect(result.accepted.map((entry) => entry.event.id)).toEqual(["second"]);
     expect(result.rejected[0].rejectionReason).toBe("invalid_token_proof");
   });
 
@@ -422,7 +483,7 @@ describe("questionnaireTransport tri-state proof fold (fail-closed)", () => {
 
     const result = evaluateQuestionnaireBlindAdmissions({
       entries: [response],
-      proofVerdicts: [["resp-1", validVerdict]],
+      proofVerdicts: [[response.event.id, validVerdict]],
     });
 
     expect(result.accepted).toHaveLength(1);
@@ -448,7 +509,7 @@ describe("questionnaireTransport tri-state proof fold (fail-closed)", () => {
     const result = evaluateQuestionnaireBlindAdmissions({
       entries: [response],
       decisionEntries: [accepted],
-      proofVerdicts: [["resp-1", unknownVerdict]],
+      proofVerdicts: [[response.event.id, unknownVerdict]],
     });
 
     expect(result.accepted).toHaveLength(0);

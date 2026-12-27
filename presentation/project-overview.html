@@ -906,7 +906,8 @@
       <div class="card">
         <h3>What this stack can do well</h3>
         <ul>
-          <li>Publicly auditable rounds and ballots</li>
+          <li>Live organiser and public audit results over WebSockets. Both check ballots independently. Live counts are not published totals.</li>
+          <li>Large rounds: stagger entry. Export codes separately. Keep an encrypted Backup; large registers may exceed the DM limit.</li>
           <li>Static client deployment</li>
           <li>Optional downloadable Rust audit proxy runtime with one-click setup, shareable autoconfigured launchers that refresh the helper binary, and Advanced CLI path (outbound-only relay mode). Active configuration is an organiser-authenticated private DM containing the exact definition and an increasing per-delegation version; workers persist the latest version and reject delayed updates without scanning public delegation or definition history.</li>
           <li>An optional signed private-worker definition can require durable private-ballot receipts, threshold-or-deadline release, shuffled worker-signed public ballots, aggregate batch records, and aggregate-only progress. With a matching private-queue delegation, voters use only its signed DM relays and show Queued privately only after a matching encrypted worker receipt; invalid or absent routing stays public.</li>

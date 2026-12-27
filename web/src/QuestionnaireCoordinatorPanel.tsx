@@ -44,7 +44,8 @@ import { buildQuestionnaireDefinitionReference, questionnaireDefinitionEventHash
 import { tryWriteClipboard } from "./clipboard";
 import { uploadQuestionnaireResultPack } from "./questionnaireResultPack";
 import { fetchLatestQuestionnaireDefinitionByCoordinator, fetchQuestionnaireBlindResponses, fetchQuestionnaireProvisionalResponses, fetchQuestionnaireResultSummary } from "./questionnaireTransport";
-import { evaluateQuestionnaireBlindAdmissions, fetchQuestionnaireSubmissionDecisions, verifyQuestionnaireBlindResponseProofVerdicts, type QuestionnaireBlindProofVerdict } from "./questionnaireTransport";
+import { mergeEvents, resultBatch } from "./liveResults";
+import { decisionFilter, isAuthenticBlindResponseEvent, evaluateQuestionnaireBlindAdmissions, fetchQuestionnaireSubmissionDecisions, verifyQuestionnaireBlindResponseProofVerdicts, type QuestionnaireBlindProofVerdict } from "./questionnaireTransport";
 import {
   decryptQuestionnaireBlindResponseAnswers,
   parseQuestionnaireBlindResponseEvent,
@@ -1952,6 +1953,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     setLatestAcceptedCount(0);
     setLatestRejectedCount(0);
     setLatestAcceptedResponses([]);
+    setLatestProvisionalResponses([]);
     setLastResponseSeenEventId(null);
     setLastResponseRejectReason(null);
     setLatestResultAcceptedCount(null);
@@ -2493,8 +2495,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
         }))
         .filter((entry): entry is QuestionnaireAcceptedResponse => Boolean(entry));
       const accepted = mergeAcceptedResponsesForCoordinator([...acceptedFromSubmissions, ...acceptedFromSummary]);
-      setLatestAcceptedCount((current) => Math.max(
-        current,
+      setLatestAcceptedCount(Math.max(
         admissions.accepted.length,
         accepted.length,
         resultSummary?.acceptedResponseCount ?? 0,
@@ -2503,7 +2504,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
         admissions.rejected.length,
         resultSummary?.rejectedResponseCount ?? 0,
       ));
-      setLatestAcceptedResponses((current) => mergeAcceptedResponsesForCoordinator([...current, ...accepted]));
+      setLatestAcceptedResponses(accepted);
       setLastResponseRejectReason(admissions.rejected.at(-1)?.rejectionReason ?? null);
     } else if (definition && coordinatorNsec.trim()) {
       const processed = processQuestionnaireResponses({
@@ -2616,7 +2617,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
         responseEvents: responseFetch.events,
         publicResponseEntries: publicResponseFetch,
         provisionalResponseEntries: provisionalResponseFetch,
-        publicDecisionEntries: publicDecisionFetch,
+        publicDecisionEntries: await decisionFilter()(publicDecisionFetch, id, coordinatorNpub, questionnaireRelayPublishHints),
         proofVerdicts,
         resultEvents: resultFetch.events,
         diagnostics: {
@@ -2629,7 +2630,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     } catch {
       setStatus("Refresh failed.");
     }
-  }, [applyQuestionnaireSnapshot, questionnaireId, questionnaireRelayPublishHints]);
+  }, [applyQuestionnaireSnapshot, coordinatorNpub, questionnaireId, questionnaireRelayPublishHints]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2810,8 +2811,8 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     if (selectedId && availableQuestionnaireIds.includes(selectedId)) {
       return;
     }
-    setQuestionnaireId(availableQuestionnaireIds[0]);
-  }, [availableQuestionnaireIds, questionnaireId, view]);
+    selectDraftQuestionnaireId(availableQuestionnaireIds[0]);
+  }, [availableQuestionnaireIds, questionnaireId, selectDraftQuestionnaireId, view]);
 
   useEffect(() => {
     const id = questionnaireId.trim();
@@ -2826,21 +2827,32 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     const publicResponseById = new Map<string, QuestionnaireBlindResponseEntry>();
     const provisionalResponseById = new Map<string, QuestionnaireProvisionalResponseEntry>();
     const publicDecisionById = new Map<string, QuestionnaireSubmissionDecisionEntry>();
+    const authorisedDecisions = decisionFilter();
     const resultById = new Map<string, NostrEvent>();
-    const applyFromMaps = () => {
-      if (cancelled) {
-        return;
-      }
+    let diagnostics: Parameters<typeof applyQuestionnaireSnapshot>[0]["diagnostics"];
+    const batch = resultBatch(async () => {
+      const definitionEvents = [...definitionById.values()];
+      const definition = selectLatestQuestionnaireDefinition(definitionEvents);
+      if (!definition) return;
+      const publicResponseEntries = [...publicResponseById.values()];
+      const proofVerdicts = await verifyQuestionnaireBlindResponseProofVerdicts({
+        entries: publicResponseEntries,
+        publicKey: definition.blindSigningPublicKey ?? null,
+      });
+      const decisions = await authorisedDecisions([...publicDecisionById.values()], id, coordinatorNpub, questionnaireRelayPublishHints);
+      if (cancelled) return;
       applyQuestionnaireSnapshot({
-        definitionEvents: [...definitionById.values()],
+        definitionEvents,
         stateEvents: [...stateById.values()],
         responseEvents: [...responseById.values()],
-        publicResponseEntries: [...publicResponseById.values()],
+        publicResponseEntries,
+        proofVerdicts,
         provisionalResponseEntries: [...provisionalResponseById.values()],
-        publicDecisionEntries: [...publicDecisionById.values()],
+        publicDecisionEntries: decisions,
         resultEvents: [...resultById.values()],
+        diagnostics,
       });
-    };
+    }, () => setStatus("Refresh failed."));
 
     const loadInitialBackfill = async () => {
       const responseFetchLimit = calculateCoordinatorResponseFetchLimit();
@@ -2916,13 +2928,6 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
       if (cancelled) {
         return;
       }
-      definitionById.clear();
-      stateById.clear();
-      responseById.clear();
-      publicResponseById.clear();
-      provisionalResponseById.clear();
-      publicDecisionById.clear();
-      resultById.clear();
       for (const event of definitionFetch.events) {
         definitionById.set(event.id, event);
       }
@@ -2932,50 +2937,32 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
       for (const event of responseFetch.events) {
         responseById.set(event.id, event);
       }
-      for (const entry of publicResponseFetch) {
-        publicResponseById.set(entry.event.id, entry);
-      }
-      for (const entry of provisionalResponseFetch) {
-        provisionalResponseById.set(entry.event.id, entry);
-      }
-      for (const entry of publicDecisionFetch) {
-        publicDecisionById.set(entry.event.id, entry);
-      }
+      mergeEvents(publicResponseById, publicResponseFetch);
+      mergeEvents(provisionalResponseById, provisionalResponseFetch);
+      mergeEvents(publicDecisionById, publicDecisionFetch);
       for (const event of resultFetch.events) {
         resultById.set(event.id, event);
       }
-      const latestDefinitionForVerification = [...definitionFetch.events]
-        .map((event) => ({ event, definition: parseQuestionnaireDefinitionEvent(event) }))
-        .filter((entry) => entry.definition?.questionnaireId === id)
-        .sort((left, right) => Number(right.event.created_at ?? right.definition?.createdAt ?? 0) - Number(left.event.created_at ?? left.definition?.createdAt ?? 0))[0]
-        ?.definition ?? null;
-      const proofVerdicts = await verifyQuestionnaireBlindResponseProofVerdicts({
-        entries: publicResponseFetch,
-        publicKey: latestDefinitionForVerification?.blindSigningPublicKey ?? null,
-      });
-      applyQuestionnaireSnapshot({
-        definitionEvents: definitionFetch.events,
-        stateEvents: stateFetch.events,
-        responseEvents: responseFetch.events,
-        publicResponseEntries: publicResponseFetch,
-        provisionalResponseEntries: provisionalResponseFetch,
-        publicDecisionEntries: publicDecisionFetch,
-        proofVerdicts,
-        resultEvents: resultFetch.events,
-        diagnostics: {
-          definition: definitionFetch.diagnostics,
-          state: stateFetch.diagnostics,
-          response: responseFetch.diagnostics,
-          result: resultFetch.diagnostics,
-        },
-      });
+      diagnostics = {
+        definition: definitionFetch.diagnostics,
+        state: stateFetch.diagnostics,
+        response: responseFetch.diagnostics,
+        result: resultFetch.diagnostics,
+      };
+      batch.schedule();
     };
 
-    void loadInitialBackfill().catch(() => {
-      if (!cancelled) {
-        setStatus("Refresh failed.");
-      }
-    });
+    let recovering = false;
+    const recover = () => {
+      if (recovering || document.visibilityState === "hidden") return;
+      recovering = true;
+      void loadInitialBackfill().catch(() => {
+        if (!cancelled) setStatus("Refresh failed.");
+      }).finally(() => { recovering = false; });
+    };
+    recover();
+    const recoveryTimer = window.setInterval(recover, 60_000);
+    document.addEventListener("visibilitychange", recover);
 
     const unsubscribe = subscribeQuestionnaireEventKinds({
       questionnaireId: id,
@@ -3019,28 +3006,29 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
       },
       relays: questionnaireRelayPublishHints,
       readRelayLimit: 8,
-      limit: calculateCoordinatorResponseFetchLimit(),
+      limit: 50,
+      since: Math.floor(Date.now() / 1000),
       onEvent: (event) => {
         if (event.kind === QUESTIONNAIRE_DEFINITION_KIND) {
           definitionById.set(event.id, event);
-          applyFromMaps();
+          batch.schedule();
           return;
         }
         if (event.kind === QUESTIONNAIRE_STATE_KIND) {
           stateById.set(event.id, event);
-          applyFromMaps();
+          batch.schedule();
           return;
         }
         if (event.kind === QUESTIONNAIRE_RESPONSE_PRIVATE_KIND) {
           responseById.set(event.id, event);
-          applyFromMaps();
+          batch.schedule();
           return;
         }
         if (event.kind === QUESTIONNAIRE_RESPONSE_BLIND_KIND) {
           const response = parseQuestionnaireBlindResponseEvent(event.content);
-          if (response) {
+          if (response && isAuthenticBlindResponseEvent(event, response)) {
             publicResponseById.set(event.id, { event, response });
-            applyFromMaps();
+            batch.schedule();
           }
           return;
         }
@@ -3048,7 +3036,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
           const response = parseQuestionnaireProvisionalResponseEvent(event.content);
           if (response) {
             provisionalResponseById.set(event.id, { event, response });
-            applyFromMaps();
+            batch.schedule();
           }
           return;
         }
@@ -3056,13 +3044,13 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
           const decision = parseQuestionnaireSubmissionDecisionEvent(event.content);
           if (decision) {
             publicDecisionById.set(event.id, { event, decision });
-            applyFromMaps();
+            batch.schedule();
           }
           return;
         }
         if (event.kind === QUESTIONNAIRE_RESULT_SUMMARY_KIND) {
           resultById.set(event.id, event);
-          applyFromMaps();
+          batch.schedule();
         }
       },
       onError: () => undefined,
@@ -3070,9 +3058,12 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
 
     return () => {
       cancelled = true;
+      window.clearInterval(recoveryTimer);
+      document.removeEventListener("visibilitychange", recover);
+      batch.close();
       unsubscribe();
     };
-  }, [applyQuestionnaireSnapshot, questionnaireId, questionnaireRelayPublishHints]);
+  }, [applyQuestionnaireSnapshot, coordinatorNpub, questionnaireId, questionnaireRelayPublishHints]);
 
   useEffect(() => {
     const draftQuestionnaireId = questionnaireId.trim();
@@ -4495,7 +4486,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         });
         const admissions = evaluateQuestionnaireBlindAdmissions({
           entries: publicResponses,
-          decisionEntries,
+          decisionEntries: await decisionFilter()(decisionEntries, definition.questionnaireId, coordinatorNpub, definition.questionnaireRelays),
           proofVerdicts,
           requireVerifiedProofs: true,
         });
@@ -5334,8 +5325,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         value={questionnaireId}
         aria-label='Questionnaire'
         onChange={(event) => {
-          setStatus(null);
-          setQuestionnaireId(event.target.value);
+          selectDraftQuestionnaireId(event.target.value);
         }}
       >
         {selectedQuestionnaireOptions.map((id, index) => (
@@ -5553,9 +5543,9 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                   : "No recent heartbeat. Open Guardian → Connection details and confirm the worker, or switch to Browser only for this test."}
               </>
             ) : delegatedIssuer ? (
-              <>Guardian mode is selected but there is no active delegation. Open Guardian, confirm a live worker, or switch to Browser only.</>
+              <>No active Guardian. Connect one or choose Browser only.</>
             ) : (
-              <>Ballot issuer: this coordinator browser (Browser only). Keep this tab open while voters request their ballots.</>
+              <>Browser only: keep this tab open to issue ballots.</>
             )}
           </div>
         ) : null}
@@ -6324,7 +6314,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
 	            <aside className='simple-questionnaire-build-aside'>
 	              <section className='simple-questionnaire-build-side-card simple-questionnaire-build-actions'>
 	                {showEmptyRosterRoundNotice ? (
-	                  <p className='simple-voter-note'>No invited-voter roster will be carried into this round. Use general, private, paper or email admission as appropriate.</p>
+	                  <p className='simple-voter-note'>No voter list carried over. Choose general, private, paper or email admission.</p>
 	                ) : null}
 	                {!coordinatorNsec.trim() ? (
 	                  <p className='simple-voter-note'>Organiser key is not loaded yet.</p>
@@ -6364,16 +6354,16 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                       <option value='delegated_worker'>Guardian</option>
                     </UiSelect>
                     <p className='simple-voter-note'>
-                      A Guardian handles ballot requests while your browser is closed.
+                      A Guardian issues ballots while you’re offline.
                     </p>
                     {delegationMode === "browser_only" && activeWorkerDelegation ? (
                       <p className='simple-voter-note'>
-                        An active Guardian delegation still routes voters. Click Revoke delegation or Reset issuer to Browser only.
+                        Guardian still active. Revoke it or reset to Browser only.
                       </p>
                     ) : null}
                     {delegationMode === "delegated_worker" && !selectedWorkerStatus ? (
                       <p className='simple-voter-note'>
-                        No Guardian heartbeat yet. Confirm the live Guardian before sending email to residents.
+                        Guardian not confirmed. Check it before emailing voters.
                       </p>
                     ) : null}
                   </>
@@ -6527,7 +6517,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                             onChange: (event) => setDelegatedWorkerControlRelays(event.target.value),
                           }}
                         />
-                        <p className='simple-voter-note'>Leave blank to use the default client relay set.</p>
+                        <p className='simple-voter-note'>Leave blank for default relays.</p>
                       </section>
 
                       <section className='simple-delegate-section'>

@@ -420,18 +420,11 @@ export default function QuestionnaireResultsDashboard({
   const loadedTotalLabel = `Loaded: ${loadedTotalCount} (${loadedTotalPercent}%)`;
   const loadedAcceptedLabel = `Accepted: ${loadedAcceptedCount} (${loadedAcceptedPercent}%)`;
   const loadedResponsesLabel = `${loadedTotalLabel} · ${loadedAcceptedLabel}${loadedRejectedCount > 0 ? ` · Invalid: ${loadedRejectedCount}` : ""}`;
-  const visibleAcceptedCount = publishedTotalsAvailable
-    ? displayValidCount + pendingLiveAcceptedCount
-    : loadedAcceptedCount + provisionalPendingResponseCount;
   const visibleTotalCount = publishedTotalsAvailable
     ? displayTotalCount + pendingLiveTotalCount
     : loadedTotalCount + provisionalPendingResponseCount;
-  const visibleAcceptedPercent = visibleTotalCount > 0
-    ? Math.round((visibleAcceptedCount / visibleTotalCount) * 100)
-    : 0;
-  const submittedAcceptedCount = Math.max(0, visibleAcceptedCount - pendingLiveAcceptedCount);
   const visibleProgressLabel = pendingLiveTotalCount > 0
-    ? `${visibleAcceptedCount}/${visibleTotalCount || 0} accepted (${visibleAcceptedPercent}%) · ${submittedAcceptedCount} published · ${pendingLiveAcceptedCount} live`
+    ? `${publishedTotalsAvailable ? publishedProgressLabel : loadedProgressLabel} · ${pendingLiveAcceptedCount} provisional`
     : publishedTotalsAvailable
       ? publishedProgressLabel
       : loadedProgressLabel;
@@ -682,8 +675,8 @@ export default function QuestionnaireResultsDashboard({
   const resultSummary = (
     <div className='simple-session-results-summary' aria-label='Questionnaire result summary'>
       <span><Users aria-hidden='true' /><strong>{loadedTotalCount}</strong><small>Responses</small></span>
-      <span><CircleCheck aria-hidden='true' /><strong>{loadedAcceptedCount}</strong><small>Published votes</small></span>
-      <span><Activity aria-hidden='true' /><strong>{pendingLiveAcceptedCount}</strong><small>Live votes</small></span>
+      <span><CircleCheck aria-hidden='true' /><strong>{loadedAcceptedCount}</strong><small>Accepted votes</small></span>
+      <span><Activity aria-hidden='true' /><strong>{pendingLiveAcceptedCount}</strong><small>Provisional</small></span>
     </div>
   );
   const submittedVotesContent = questionnaire ? (
@@ -839,7 +832,7 @@ export default function QuestionnaireResultsDashboard({
                 {pendingLiveTotalCount > 0 ? visibleProgressLabel : publishedTotalsAvailable ? publishedProgressLabel : loadedResponsesLabel}
               </span>
               <StackedResultBar
-                finalValue={publishedTotalsAvailable ? displayValidCount : 0}
+                finalValue={publishedTotalsAvailable ? displayValidCount : loadedAcceptedCount}
                 pendingValue={pendingLiveAcceptedCount}
                 maxValue={Math.max(visibleTotalCount, 1)}
               />
@@ -854,8 +847,8 @@ export default function QuestionnaireResultsDashboard({
             {isSessionVariant ? resultSummary : null}
             {isSessionVariant ? (
               <div className='simple-session-result-legend' aria-label='Vote status legend'>
-                <span><i className='is-submitted' aria-hidden='true' />Published results</span>
-                {!publishedTotalsAvailable ? <span><i className='is-live' aria-hidden='true' />Live accepted votes</span> : null}
+                <span><i className='is-submitted' aria-hidden='true' />{publishedTotalsAvailable ? 'Published results' : 'Accepted votes'}</span>
+                {!publishedTotalsAvailable ? <span><i className='is-live' aria-hidden='true' />Provisional answers</span> : null}
               </div>
             ) : null}
             {!isSessionVariant && (actions || (canExportResults && onExportResults)) ? (
@@ -922,7 +915,7 @@ export default function QuestionnaireResultsDashboard({
                   <span className='simple-auditor-status-icon' aria-hidden='true'><Users /></span>
                   <p className='simple-auditor-summary-label'>Responses</p>
                   <StackedResultBar
-                    finalValue={publishedTotalsAvailable ? displayValidCount : 0}
+                    finalValue={publishedTotalsAvailable ? displayValidCount : loadedAcceptedCount}
                     pendingValue={pendingLiveAcceptedCount}
                     maxValue={Math.max(visibleTotalCount, 1)}
                   />

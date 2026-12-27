@@ -1176,7 +1176,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       expect((screen.getByLabelText("Questionnaire ID") as HTMLInputElement).value).toBe("q_new_round_no_roster");
     });
     expect(screen.queryByRole("button", { name: "Publish to invited voters" })).toBeNull();
-    expect(screen.getByText(/No invited-voter roster will be carried into this round/)).toBeTruthy();
+    expect(screen.getByText(/No voter list carried over/)).toBeTruthy();
     const publishButton = screen.getByRole("button", { name: "Publish new round" });
     await waitFor(() => expect(publishButton.matches(":disabled")).toBe(false));
     fireEvent.click(publishButton);

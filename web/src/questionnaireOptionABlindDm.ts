@@ -43,7 +43,7 @@ const OPTION_A_BLIND_DM_READ_RELAYS_MAX = 4;
 const OPTION_A_BLIND_DM_READ_RELAYS_FALLBACK_MAX = 5;
 const OPTION_A_BLIND_DM_HINT_RELAYS_MAX = 4;
 const OPTION_A_BLIND_DM_MAX_WAIT_MS = 1500;
-const OPTION_A_BLIND_DM_STAGGER_MS = 250;
+const OPTION_A_BLIND_DM_STAGGER_MS = 60;
 const OPTION_A_BLIND_DM_MIN_PUBLISH_INTERVAL_MS = 300;
 const ONE_DAY_SECONDS = 24 * 60 * 60;
 const SEVEN_DAYS_SECONDS = 7 * 24 * 60 * 60;
@@ -66,19 +66,16 @@ const OPTION_A_COMPRESSED_BUNDLE_ENCODING = "gzip+base64url";
 const OPTION_A_BUNDLE_COMPRESSION_THRESHOLD_BYTES = 8 * 1024;
 const OPTION_A_COMPRESSED_BUNDLE_MAX_BYTES = 256 * 1024;
 const OPTION_A_UNCOMPRESSED_BUNDLE_MAX_BYTES = 1024 * 1024;
-const OPTION_A_BLIND_DM_READ_PRIORITY_RELAYS = [
-  "wss://vm-1734.lnvps.cloud/",
-  "wss://relay.nostr.net",
-];
+const OPTION_A_BLIND_DM_READ_PRIORITY_RELAYS = SIMPLE_DM_RELAYS;
 const OPTION_A_BLIND_DM_REJECTING_RELAYS = new Set([
   "wss://relay.nostr.info",
 ]);
 const OPTION_A_BLIND_DM_AUTH_REQUIRED_READ_RELAYS = new Set([
+  "wss://relay.nostr.net",
   "wss://nip17.com",
 ]);
 const OPTION_A_BLIND_DM_READ_UNINDEXED_TAG_RELAYS = new Set([
   "wss://relay.damus.io",
-  "wss://relay.primal.net",
   "wss://nostr.wine",
   "wss://nostr.mom",
 ]);
@@ -712,6 +709,9 @@ function orderBlindDmReadRelays(relays: string[]) {
 
 function selectPublishRelays(relays: string[]) {
   const compatibleRelays = relays.filter((relay) => !OPTION_A_BLIND_DM_REJECTING_RELAYS.has(relay));
+  // Keep explicit custom relays, but place unreachable and auth-only defaults last.
+  const deprioritised = (relay: string) => Number(relay === "wss://vm-1734.lnvps.cloud/" || OPTION_A_BLIND_DM_AUTH_REQUIRED_READ_RELAYS.has(relay));
+  compatibleRelays.sort((a, b) => deprioritised(a) - deprioritised(b));
   return selectRelaysWithBackoff(
     compatibleRelays,
     Math.min(OPTION_A_BLIND_DM_RELAYS_MAX, compatibleRelays.length),
@@ -984,6 +984,9 @@ async function queryBlindDmSyncPaginated(
   const timeBudgetMs = Math.max(250, options?.timeBudgetMs ?? OPTION_A_BLIND_DM_BACKFILL_TIME_BUDGET_MS);
   const startedAt = Date.now();
   const eventsById = new Map<string, NostrEvent>();
+  // Nostr timestamps have one-second precision. Re-read the boundary second
+  // with room for its known ids, or a burst split across pages loses votes.
+  let overlap = 0;
   let until = typeof filter.until === "number" ? filter.until : undefined;
 
   for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
@@ -993,7 +996,7 @@ async function queryBlindDmSyncPaginated(
     const pageEvents = await queryBlindDmSync(relays, {
       ...filter,
       ...(until ? { until } : {}),
-      limit: pageLimit,
+      limit: Math.min(requestedLimit, pageLimit + overlap),
     });
     const sortedPage = sortGiftWrapEventsNewestFirst(pageEvents);
     let added = 0;
@@ -1009,14 +1012,15 @@ async function queryBlindDmSyncPaginated(
         break;
       }
     }
-    if (sortedPage.length < pageLimit || added === 0) {
+    if (sortedPage.length < pageLimit || eventsById.size >= requestedLimit) {
       break;
     }
     const oldestCreatedAt = Math.min(...sortedPage.map((event) => Number(event.created_at ?? 0)).filter((value) => value > 0));
     if (!Number.isFinite(oldestCreatedAt) || oldestCreatedAt <= 0) {
       break;
     }
-    until = Math.min(until ?? oldestCreatedAt, oldestCreatedAt) - 1;
+    overlap = sortedPage.filter((event) => event.created_at === oldestCreatedAt).length;
+    until = until === oldestCreatedAt && added === 0 ? oldestCreatedAt - 1 : oldestCreatedAt;
   }
 
   return sortGiftWrapEventsNewestFirst([...eventsById.values()]).slice(0, requestedLimit);
@@ -1952,7 +1956,7 @@ function createSignerGiftWrapSubscription<T>(input: {
           continue;
         }
         seenKeys.add(key);
-        optionABlindDmLog(`${input.stage}_event`, { key });
+        optionABlindDmLog(`${input.stage}_event`);
         input.onValue(value);
       }
     } catch (error) {
@@ -2068,7 +2072,7 @@ function createSecretKeyGiftWrapSubscription<T>(input: {
           continue;
         }
         seenKeys.add(key);
-        optionABlindDmLog(`${input.stage}_event`, { key });
+        optionABlindDmLog(`${input.stage}_event`);
         input.onValue(value);
       }
     } catch (error) {
@@ -2164,26 +2168,30 @@ async function publishEnvelope(input: {
         break;
       }
 
-      if (!input.signer.nip44Encrypt) {
-        throw new Error("Signer does not support NIP-44 encryption.");
-      }
-      const senderRaw = await input.signer.getPublicKey();
-      senderHex = toHexPubkey(senderRaw);
-      const rumor = createRumor({
-        senderHex,
-        recipientHex,
-        relayUrl: relays[0],
-        subject: optionABlindDmSubject(input.envelope),
-        envelope: input.envelope,
-      });
-      const sealCiphertext = await input.signer.nip44Encrypt(recipientHex, JSON.stringify(rumor));
-      const signed = await input.signer.signEvent({
-        kind: KIND_SEAL,
-        created_at: randomNow(),
-        tags: [],
-        content: sealCiphertext,
-      });
-      signedSeal = signed as unknown as NostrEvent;
+      // A failed local send can fall back to an interactive signer. Never
+      // open concurrent prompts, even when delivering to different recipients.
+      signedSeal = await queueNostrPublish(async () => {
+        if (!input.signer.nip44Encrypt) {
+          throw new Error("Signer does not support NIP-44 encryption.");
+        }
+        const senderRaw = await input.signer.getPublicKey();
+        senderHex = toHexPubkey(senderRaw);
+        const rumor = createRumor({
+          senderHex,
+          recipientHex,
+          relayUrl: relays[0],
+          subject: optionABlindDmSubject(input.envelope),
+          envelope: input.envelope,
+        });
+        const sealCiphertext = await input.signer.nip44Encrypt(recipientHex, JSON.stringify(rumor));
+        const signed = await input.signer.signEvent({
+          kind: KIND_SEAL,
+          created_at: randomNow(),
+          tags: [],
+          content: sealCiphertext,
+        });
+        return signed as unknown as NostrEvent;
+      }, { channel: "optiona-interactive-seal", minIntervalMs: 0 });
       break;
     } catch (error) {
       lastError = error;
@@ -2754,7 +2762,10 @@ export async function fetchOptionABlindRequestDms(input: {
           continue;
         }
         const key = `${request.electionId}:${request.requestId}:${request.invitedNpub}`;
-        if (!unique.has(key)) {
+        // Entering a code upgrades the existing request. Gift-wrap timestamps
+        // are randomised and cannot tell us which version came last.
+        const previous = unique.get(key);
+        if (!previous || (request.paperBallotAdmissionKey && !previous.paperBallotAdmissionKey)) {
           unique.set(key, request);
         } else {
           incrementReason(rejectReasons, "duplicate");
@@ -2831,7 +2842,10 @@ export async function fetchOptionABlindRequestDmsWithNsec(input: {
           continue;
         }
         const key = `${request.electionId}:${request.requestId}:${request.invitedNpub}`;
-        if (!unique.has(key)) {
+        // Entering a code upgrades the existing request. Gift-wrap timestamps
+        // are randomised and cannot tell us which version came last.
+        const previous = unique.get(key);
+        if (!previous || (request.paperBallotAdmissionKey && !previous.paperBallotAdmissionKey)) {
           unique.set(key, request);
         } else {
           incrementReason(rejectReasons, "duplicate");
@@ -4203,7 +4217,9 @@ export function subscribeOptionABlindRequestDms(input: {
     since: input.since,
     stage: "subscribe_blind_requests",
     parse: parseBlindRequestDmContent,
-    keyOf: (value) => `${value.electionId}:${value.requestId}:${value.invitedNpub}`,
+    validate: (value, decoded) => toNpub(decoded.sealPubkey) === value.invitedNpub,
+    // A code submission (or correction) retains the original request ID.
+    keyOf: (value) => JSON.stringify([value.electionId, value.requestId, value.invitedNpub, value.paperBallotAdmissionKey ?? null]),
     onValue: input.onRequest,
     onError: input.onError,
   });

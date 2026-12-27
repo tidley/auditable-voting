@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { mergeEvents, resultBatch } from "./liveResults";
 import { nip19, type NostrEvent } from "nostr-tools";
 import QuestionnaireResultsDashboard, { type QuestionnaireResultsDashboardResponseDetail } from "./QuestionnaireResultsDashboard";
 import {
+  decisionFilter,
   evaluateQuestionnaireBlindAdmissions,
+  isAuthenticBlindResponseEvent,
   fetchQuestionnaireBlindResponses,
   fetchQuestionnaireProvisionalResponses,
   fetchQuestionnaireDefinitions,
@@ -51,13 +54,65 @@ import type { QuestionnaireBlindPublicKey } from "./questionnaireBlindSignature"
 import { deriveActorDisplayId, formatQuestionnaireDisplayId } from "./actorDisplay";
 import { UiButton, UiSelect, UiTextField } from "./ui/DesignLayer";
 
+function readRoundMetadata(selectedId: string, questionnaireRelays?: string[]) {
+  return Promise.all([
+    fetchQuestionnaireDefinitions({
+      questionnaireId: selectedId,
+      limit: AUDITOR_QUESTIONNAIRE_HISTORIC_LIMIT,
+      readRelayLimit: 8,
+      preferKindOnly: true,
+      relays: questionnaireRelays,
+    }).catch(() => []),
+    fetchQuestionnaireResultSummary({
+      questionnaireId: selectedId,
+      limit: 50,
+      readRelayLimit: 5,
+      preferKindOnly: true,
+      maxPages: 32,
+      timeBudgetMs: AUDITOR_QUESTIONNAIRE_RESPONSE_TIME_BUDGET_MS,
+      relays: questionnaireRelays,
+    }).catch(() => []),
+    fetchQuestionnaireState({
+      questionnaireId: selectedId,
+      limit: 50,
+      readRelayLimit: 2,
+      preferKindOnly: true,
+      relays: questionnaireRelays,
+    }).catch(() => []),
+    fetchQuestionnaireWorkerDelegationStatus({
+      questionnaireId: selectedId,
+      readRelayLimit: 2,
+      relays: questionnaireRelays,
+    }).catch(() => null),
+    fetchQuestionnaireParticipantCount({
+      questionnaireId: selectedId,
+      limit: 50,
+      readRelayLimit: 2,
+      preferKindOnly: true,
+      relays: questionnaireRelays,
+    }).catch(() => []),
+  ]);
+}
+
+function createFeed(id: string) {
+  return {
+    id,
+    authorisedDecisions: decisionFilter(),
+    metadataChanged: false,
+    metadata: null as Awaited<ReturnType<typeof readRoundMetadata>> | null,
+    responses: new Map<string, Awaited<ReturnType<typeof fetchQuestionnaireBlindResponses>>[number]>(),
+    decisions: new Map<string, Awaited<ReturnType<typeof fetchQuestionnaireSubmissionDecisions>>[number]>(),
+    provisional: new Map<string, Awaited<ReturnType<typeof fetchQuestionnaireProvisionalResponses>>[number]>(),
+  };
+}
+
 const AUDITOR_QUESTIONNAIRE_DETAIL_LIMIT = 20;
 const AUDITOR_QUESTIONNAIRE_HISTORIC_LIMIT = 2000;
-const AUDITOR_QUESTIONNAIRE_RESPONSE_PAGE_LIMIT = 500;
+const AUDITOR_QUESTIONNAIRE_RESPONSE_PAGE_LIMIT = 2_000;
 const AUDITOR_QUESTIONNAIRE_RESPONSE_MAX_PAGES = 32;
 const AUDITOR_QUESTIONNAIRE_RESPONSE_TIME_BUDGET_MS = 30_000;
 const AUDITOR_RESPONSE_AUTO_REFRESH_MS = 60_000;
-const AUDITOR_LIST_AUTO_REFRESH_MS = 30_000;
+const AUDITOR_LIST_AUTO_REFRESH_MS = 120_000;
 
 type AuditorQuestionnaireEntry = {
   questionnaireId: string;
@@ -250,10 +305,14 @@ export default function SimpleAuditorApp({
   const selectedQuestionnaireIdRef = useRef(initialQuestionnaireId);
   const selectedDefinitionEventIdRef = useRef(urlPinnedDefinitionEventId || auditorMemoryCache.selectedDefinitionEventId);
   const selectedDefinitionIsPinnedRef = useRef(Boolean(urlPinnedDefinitionEventId));
-  const selectedResponseDetailsRef = useRef<AuditorQuestionnaireResponseDetail[]>([]);
-  const selectedResultSummaryRef = useRef<QuestionnaireResultSummary | null>(null);
   const selectedRefreshEffectHasRunRef = useRef(false);
   const selectedChangeFromRefreshRef = useRef(false);
+  const feedRef = useRef<ReturnType<typeof createFeed> | null>(null);
+  const getFeed = useCallback((id: string) => {
+    if (feedRef.current?.id !== id) feedRef.current = createFeed(id);
+    return feedRef.current;
+  }, []);
+  const recoverRef = useRef(false);
   const refreshQueueRef = useRef<{
     pendingList: boolean;
     pendingSelected: boolean;
@@ -271,12 +330,6 @@ export default function SimpleAuditorApp({
   useEffect(() => {
     selectedDefinitionEventIdRef.current = selectedDefinitionEventId;
   }, [selectedDefinitionEventId]);
-  useEffect(() => {
-    selectedResponseDetailsRef.current = selectedResponseDetails;
-  }, [selectedResponseDetails]);
-  useEffect(() => {
-    selectedResultSummaryRef.current = selectedResultSummary;
-  }, [selectedResultSummary]);
   useEffect(() => {
     questionnairesRef.current = questionnaires;
   }, [questionnaires]);
@@ -327,7 +380,7 @@ export default function SimpleAuditorApp({
 
   const loadQuestionnairesFromNostr = useCallback(async (input?: { historic?: boolean }) => {
     const historic = Boolean(input?.historic);
-    const definitions = await fetchQuestionnaireDefinitions({
+    const definitions = urlPinnedDefinitionEventId && urlPinnedQuestionnaireId && !historic ? [] : await fetchQuestionnaireDefinitions({
       limit: historic ? AUDITOR_QUESTIONNAIRE_HISTORIC_LIMIT : 400,
       readRelayLimit: 2,
       preferKindOnly: true,
@@ -401,7 +454,7 @@ export default function SimpleAuditorApp({
         });
       }
       return entries;
-  }, [urlPinnedCoordinatorNpub]);
+  }, [urlPinnedCoordinatorNpub, urlPinnedDefinitionEventId, urlPinnedQuestionnaireId]);
 
   const refreshQuestionnaires = useCallback(async () => {
     try {
@@ -443,7 +496,7 @@ export default function SimpleAuditorApp({
     }
   }, [initialQuestionnaireId, loadQuestionnairesFromNostr]);
 
-  const refreshSelectedQuestionnaireResponses = useCallback(async () => {
+  const refreshSelectedQuestionnaireResponses = useCallback(async (liveOnly: boolean) => {
     const selectedId = selectedQuestionnaireIdRef.current.trim();
     if (!selectedId) {
       setSelectedResponseDetails((previous) => (previous.length === 0 ? previous : []));
@@ -456,54 +509,22 @@ export default function SimpleAuditorApp({
       setResponseRefreshStatus((previous) => (previous === nextStatus ? previous : nextStatus));
       return;
     }
+    const feed = getFeed(selectedId);
+    const definitionId = selectedDefinitionEventIdRef.current;
+    const stale = () => feed !== feedRef.current || selectedQuestionnaireIdRef.current !== selectedId;
     try {
       const selectedQuestionnaire = questionnairesRef.current.find((entry) => entry.eventId === selectedDefinitionEventIdRef.current)
         ?? questionnairesRef.current.find((entry) => entry.questionnaireId === selectedId);
       const questionnaireRelays = selectedQuestionnaire?.questionnaireRelays;
-      const [
-        definitionEntries,
-        resultEntries,
-        stateEntries,
-        delegationStatus,
-        participantCountEntries,
-      ] = await Promise.all([
-        fetchQuestionnaireDefinitions({
-          questionnaireId: selectedId,
-           limit: AUDITOR_QUESTIONNAIRE_HISTORIC_LIMIT,
-          readRelayLimit: 8,
-          preferKindOnly: true,
-          relays: questionnaireRelays,
-        }).catch(() => []),
-        fetchQuestionnaireResultSummary({
-          questionnaireId: selectedId,
-          limit: 50,
-          readRelayLimit: 5,
-          preferKindOnly: true,
-          maxPages: 32,
-          timeBudgetMs: AUDITOR_QUESTIONNAIRE_RESPONSE_TIME_BUDGET_MS,
-          relays: questionnaireRelays,
-        }).catch(() => []),
-        fetchQuestionnaireState({
-          questionnaireId: selectedId,
-          limit: 50,
-          readRelayLimit: 2,
-          preferKindOnly: true,
-          relays: questionnaireRelays,
-        }).catch(() => []),
-        fetchQuestionnaireWorkerDelegationStatus({
-          questionnaireId: selectedId,
-          readRelayLimit: 2,
-          relays: questionnaireRelays,
-        }).catch(() => null),
-        fetchQuestionnaireParticipantCount({
-          questionnaireId: selectedId,
-          limit: 50,
-          readRelayLimit: 2,
-          preferKindOnly: true,
-          relays: questionnaireRelays,
-        }).catch(() => []),
-      ]);
-       const latestResult = [...resultEntries]
+      const recover = !liveOnly || !feed.metadata;
+      const refreshMetadata = recover || feed.metadataChanged;
+      if (refreshMetadata) {
+        feed.metadataChanged = false;
+        feed.metadata = await readRoundMetadata(selectedId, questionnaireRelays);
+      }
+      if (stale() || definitionId !== selectedDefinitionEventIdRef.current || !feed.metadata) return;
+      const [definitionEntries, resultEntries, stateEntries, delegationStatus, participantCountEntries] = feed.metadata;
+      const latestResult = [...resultEntries]
         .sort((left, right) => Number(right.event.created_at ?? 0) - Number(left.event.created_at ?? 0))[0];
       const latestParticipantCount = selectedQuestionnaire
         ? selectLatestParticipantCount(participantCountEntries, selectedId, selectedQuestionnaire.coordinatorNpub)
@@ -517,35 +538,44 @@ export default function SimpleAuditorApp({
         latestParticipantCount?.expectedInviteeCount,
         selectedQuestionnaire?.expectedInviteeCount,
       );
-       const [responseEntries, decisionEntries, provisionalEntries] = await Promise.all([
-        fetchQuestionnaireBlindResponses({
-          questionnaireId: selectedId,
-          limit: responseFetchLimit,
-          readRelayLimit: 5,
-          preferKindOnly: true,
-          maxPages: AUDITOR_QUESTIONNAIRE_RESPONSE_MAX_PAGES,
-          timeBudgetMs: AUDITOR_QUESTIONNAIRE_RESPONSE_TIME_BUDGET_MS,
-          relays: questionnaireRelays,
-        }),
-        fetchQuestionnaireSubmissionDecisions({
-          questionnaireId: selectedId,
-          limit: responseFetchLimit,
-          readRelayLimit: 5,
-          preferKindOnly: true,
-          maxPages: AUDITOR_QUESTIONNAIRE_RESPONSE_MAX_PAGES,
-          timeBudgetMs: AUDITOR_QUESTIONNAIRE_RESPONSE_TIME_BUDGET_MS,
-          relays: questionnaireRelays,
-        }).catch(() => []),
-        fetchQuestionnaireProvisionalResponses({
-          questionnaireId: selectedId,
-          limit: responseFetchLimit,
-          readRelayLimit: 5,
-          preferKindOnly: true,
-          maxPages: AUDITOR_QUESTIONNAIRE_RESPONSE_MAX_PAGES,
-          timeBudgetMs: AUDITOR_QUESTIONNAIRE_RESPONSE_TIME_BUDGET_MS,
-          relays: questionnaireRelays,
-         }).catch(() => []),
-       ]);
+      if (recover) {
+        const [responses, decisions, provisional] = await Promise.all([
+          fetchQuestionnaireBlindResponses({
+            questionnaireId: selectedId,
+            limit: responseFetchLimit,
+            readRelayLimit: 5,
+            preferKindOnly: true,
+            maxPages: AUDITOR_QUESTIONNAIRE_RESPONSE_MAX_PAGES,
+            timeBudgetMs: AUDITOR_QUESTIONNAIRE_RESPONSE_TIME_BUDGET_MS,
+            relays: questionnaireRelays,
+          }),
+          fetchQuestionnaireSubmissionDecisions({
+            questionnaireId: selectedId,
+            limit: responseFetchLimit,
+            readRelayLimit: 5,
+            preferKindOnly: true,
+            maxPages: AUDITOR_QUESTIONNAIRE_RESPONSE_MAX_PAGES,
+            timeBudgetMs: AUDITOR_QUESTIONNAIRE_RESPONSE_TIME_BUDGET_MS,
+            relays: questionnaireRelays,
+          }).catch(() => []),
+          fetchQuestionnaireProvisionalResponses({
+            questionnaireId: selectedId,
+            limit: responseFetchLimit,
+            readRelayLimit: 5,
+            preferKindOnly: true,
+            maxPages: AUDITOR_QUESTIONNAIRE_RESPONSE_MAX_PAGES,
+            timeBudgetMs: AUDITOR_QUESTIONNAIRE_RESPONSE_TIME_BUDGET_MS,
+            relays: questionnaireRelays,
+          }).catch(() => []),
+        ]);
+        if (stale() || definitionId !== selectedDefinitionEventIdRef.current) return;
+        mergeEvents(feed.responses, responses);
+        mergeEvents(feed.decisions, decisions);
+        mergeEvents(feed.provisional, provisional);
+      }
+      const responseEntries = [...feed.responses.values()];
+      const decisionEntries = [...feed.decisions.values()];
+      const provisionalEntries = [...feed.provisional.values()];
        const resolvedDefinitionEntry = selectAuditorDefinition({
          questionnaireId: selectedId,
          definitions: definitionEntries,
@@ -564,13 +594,15 @@ export default function SimpleAuditorApp({
             previous === resolvedDefinitionEntry.event.id ? previous : resolvedDefinitionEntry.event.id
           ));
         }
-        const proofVerdicts = await verifyQuestionnaireBlindResponseProofVerdicts({
+        const verifiedDefinitionId = selectedDefinitionEventIdRef.current;
+      const proofVerdicts = await verifyQuestionnaireBlindResponseProofVerdicts({
          entries: responseEntries,
          publicKey: resolvedDefinition?.blindSigningPublicKey ?? null,
       });
       const admissions = evaluateQuestionnaireBlindAdmissions({
         entries: responseEntries,
-        decisionEntries,
+        decisionEntries: await feed.authorisedDecisions(decisionEntries, selectedId,
+          resolvedDefinitionEntry?.definition.coordinatorPubkey ?? selectedQuestionnaire?.coordinatorNpub, questionnaireRelays),
         proofVerdicts,
         requireVerifiedProofs: true,
       });
@@ -632,6 +664,7 @@ export default function SimpleAuditorApp({
           answers: response.answers,
         },
       }))).sort((left, right) => Number(right.event.created_at ?? 0) - Number(left.event.created_at ?? 0));
+      if (stale() || selectedDefinitionEventIdRef.current !== verifiedDefinitionId) return;
       const nextLiveState = latestState?.state.state ?? null;
       const nextLiveStateEvent = latestState?.state ?? null;
       const nextResultSummary = latestResult?.summary ?? null;
@@ -654,7 +687,7 @@ export default function SimpleAuditorApp({
           ? previous
           : delegationStatus
       ));
-       setQuestionnaires((previous) => previous.map((entry) => {
+      if (refreshMetadata) setQuestionnaires((previous) => previous.map((entry) => {
           if (entry.eventId !== (resolvedDefinitionEntry?.event.id ?? selectedQuestionnaire?.eventId)) {
            return entry;
          }
@@ -684,18 +717,12 @@ export default function SimpleAuditorApp({
       initialSelectedLoadDoneRef.current = true;
       setResponseRefreshStatus((previous) => (previous === null ? previous : null));
     } catch {
+      if (stale()) return;
       initialSelectedLoadDoneRef.current = true;
-      setSelectedResponseDetails((previous) => (previous.length === 0 ? previous : []));
-      setSelectedProvisionalResponseDetails((previous) => (previous.length === 0 ? previous : []));
-      setSelectedLatestPublishAt((previous) => (previous === null ? previous : null));
-      setSelectedLiveState((previous) => (previous === null ? previous : null));
-      setSelectedLiveStateEvent((previous) => (previous === null ? previous : null));
-      setSelectedResultSummary((previous) => (previous === null ? previous : null));
-      setSelectedWorkerDelegationStatus((previous) => (previous === null ? previous : null));
       const nextStatus = "Failed to refresh questionnaire responses.";
       setResponseRefreshStatus((previous) => (previous === nextStatus ? previous : nextStatus));
     }
-  }, [urlPinnedCoordinatorNpub]);
+  }, [getFeed, urlPinnedCoordinatorNpub]);
 
   const drainRefreshQueue = useCallback(async (forceWhenHidden = false) => {
     if (refreshQueueRef.current.inFlightPromise) {
@@ -720,7 +747,9 @@ export default function SimpleAuditorApp({
           await refreshQuestionnaires();
         }
         if (runSelected) {
-          await refreshSelectedQuestionnaireResponses();
+          const recover = recoverRef.current;
+          recoverRef.current = false;
+          await refreshSelectedQuestionnaireResponses(!recover);
         }
       }
     })();
@@ -737,6 +766,7 @@ export default function SimpleAuditorApp({
     selected?: boolean;
     forceWhenHidden?: boolean;
     automatic?: boolean;
+    liveOnly?: boolean;
   }) => {
     if (input?.automatic) {
       if (auditorSessionAutoRefreshDone && (auditorMemoryCache.questionnaires.length > 0 || questionnairesRef.current.length > 0)) {
@@ -750,6 +780,7 @@ export default function SimpleAuditorApp({
       refreshQueueRef.current.pendingList = true;
     }
     if (selected) {
+      if (!input?.liveOnly) recoverRef.current = true;
       refreshQueueRef.current.pendingSelected = true;
     }
     await drainRefreshQueue(Boolean(input?.forceWhenHidden));
@@ -766,9 +797,6 @@ export default function SimpleAuditorApp({
     const visible = () => typeof document === "undefined" || document.visibilityState === "visible";
     const refreshSelected = () => {
       if (!visible() || !selectedQuestionnaireIdRef.current.trim()) {
-        return;
-      }
-      if (selectedResponsesMatchPublishedTotal(selectedResultSummaryRef.current, selectedResponseDetailsRef.current)) {
         return;
       }
       void enqueueRefresh({ list: false, selected: true });
@@ -796,13 +824,15 @@ export default function SimpleAuditorApp({
     };
   }, [enqueueRefresh]);
 
+  const selectedRelayKey = JSON.stringify((questionnaires.find((entry) => entry.eventId === selectedDefinitionEventId)
+    ?? questionnaires.find((entry) => entry.questionnaireId === selectedQuestionnaireId))?.questionnaireRelays ?? []);
   useEffect(() => {
     const selectedId = selectedQuestionnaireId.trim();
-    if (!selectedId) {
-      return;
-    }
-    const selectedQuestionnaire = questionnairesRef.current.find((entry) => entry.eventId === selectedDefinitionEventIdRef.current)
-      ?? questionnairesRef.current.find((entry) => entry.questionnaireId === selectedId);
+    if (!selectedId) return;
+    const feed = getFeed(selectedId);
+    const batch = resultBatch(async () => {
+      await enqueueRefresh({ list: false, selected: true, liveOnly: true });
+    }, () => setResponseRefreshStatus("Refresh failed."));
     const unsubscribe = subscribeQuestionnaireEventKinds({
       questionnaireId: selectedId,
       kinds: [
@@ -814,7 +844,7 @@ export default function SimpleAuditorApp({
         QUESTIONNAIRE_SUBMISSION_DECISION_KIND,
         QUESTIONNAIRE_RESULT_SUMMARY_KIND,
       ],
-      relays: selectedQuestionnaire?.questionnaireRelays,
+      relays: JSON.parse(selectedRelayKey),
       readRelayLimit: 8,
       limit: 50,
       since: Math.floor(Date.now() / 1000),
@@ -847,16 +877,32 @@ export default function SimpleAuditorApp({
         }
         return null;
       },
-      onEvent: () => {
-        if (selectedResponsesMatchPublishedTotal(selectedResultSummaryRef.current, selectedResponseDetailsRef.current)) {
-          return;
+      onEvent: (event) => {
+        if (feed !== feedRef.current) return;
+        if (event.kind === QUESTIONNAIRE_RESPONSE_BLIND_KIND) {
+          if (feed.responses.has(event.id)) return;
+          const response = parseQuestionnaireBlindResponseEvent(event.content);
+          if (!response || !isAuthenticBlindResponseEvent(event, response)) return;
+          feed.responses.set(event.id, { event, response });
+        } else if (event.kind === QUESTIONNAIRE_RESPONSE_PROVISIONAL_KIND) {
+          if (feed.provisional.has(event.id)) return;
+          const response = parseQuestionnaireProvisionalResponseEvent(event.content);
+          if (!response) return;
+          feed.provisional.set(event.id, { event, response });
+        } else if (event.kind === QUESTIONNAIRE_SUBMISSION_DECISION_KIND) {
+          if (feed.decisions.has(event.id)) return;
+          const decision = parseQuestionnaireSubmissionDecisionEvent(event.content);
+          if (!decision) return;
+          feed.decisions.set(event.id, { event, decision });
+        } else {
+          feed.metadataChanged = true;
         }
-        void enqueueRefresh({ list: false, selected: true });
+        batch.schedule();
       },
       onError: () => undefined,
     });
-    return unsubscribe;
-  }, [enqueueRefresh, questionnaires, selectedDefinitionEventId, selectedQuestionnaireId]);
+    return () => { batch.close(); unsubscribe(); };
+  }, [enqueueRefresh, getFeed, selectedRelayKey, selectedQuestionnaireId]);
 
   useEffect(() => {
     if (!selectedQuestionnaireId.trim()) {
@@ -911,12 +957,15 @@ export default function SimpleAuditorApp({
       if (selectedCoordinatorNpub && questionnaire.coordinatorNpub !== selectedCoordinatorNpub) {
         return false;
       }
-      if (!matchesAuditorQuestionnaireSearch(questionnaire, searchQuery)) {
+      const searchable = searchQuery.trim() && questionnaire.eventId === selectedDefinitionEventId
+        ? { ...questionnaire, responseSearchValues: buildAuditorResponseDetailSearchValues(selectedResponseDetails) }
+        : questionnaire;
+      if (!matchesAuditorQuestionnaireSearch(searchable, searchQuery)) {
         return false;
       }
       return true;
     }),
-    [questionnaires, searchQuery, selectedCoordinatorNpub],
+    [questionnaires, searchQuery, selectedCoordinatorNpub, selectedDefinitionEventId, selectedResponseDetails],
   );
 
   useEffect(() => {
