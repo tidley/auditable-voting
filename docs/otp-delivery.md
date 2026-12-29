@@ -344,6 +344,15 @@ For Browser only, keep the coordinator tab open. For Guardian, open Guardian →
 Connection details and confirm a recent heartbeat. The gate is a safety check,
 not a security boundary; the CLI/export fallback remains available.
 
+**Confirm configuration** on the Guardian step is disabled unless the round is
+actually in Guardian mode *and* the selected Guardian has a heartbeat less than
+two minutes old, with the reason shown next to the button. Confirm it only after
+the Guardian is running and reporting: confirming an offline Guardian points the
+published round at a worker that cannot issue credentials, and every voter then
+waits on “pending receipt” forever. This applies even though the Guardian step
+is reachable from Browser-only rounds for navigation; use **Reset issuer to
+Browser only** to recover.
+
 Guardian is opt-in. New rounds default to Browser only and do not inherit a
 previous delegation. A NIP-46 signer can revoke or reset the Guardian; if a
 public revocation cannot be published, the local issuer is still reset to

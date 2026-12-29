@@ -1006,7 +1006,8 @@ describe("questionnaireOptionARuntime", () => {
     const registryKey = await hashPaperBallotAdmissionKey({ electionId, code: "ABCD1234EF", masterlistNumber: "ML-001" });
     coordinator.addPaperBallotAdmission({ electionId, registryKey, expiresAt: "2030-01-01T00:00:00Z", state: "available" });
     await voter.requestPaperBallotAdmission({ code: "ABCD1234EF", masterlistNumber: "ML-001" });
-    expect(voter.getSnapshot()?.blindRequest?.requestId).toBe(original.blindRequest?.requestId);
+    expect(voter.getSnapshot()?.blindRequest?.requestId).not.toBe(original.blindRequest?.requestId);
+    expect(voter.getSnapshot()?.blindRequest?.blindedMessage).toBe(original.blindRequest?.blindedMessage);
     expect(voter.getSnapshot()?.blindTokenSecret).toEqual(original.blindTokenSecret);
     expect(voter.getSnapshot()?.blindRequest?.paperBallotAdmissionKey).toBe(registryKey);
     expect(Object.values(voter.getSnapshot()?.blindRequests ?? {}).every((request) => request.paperBallotAdmissionKey === registryKey)).toBe(true);

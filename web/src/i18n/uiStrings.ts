@@ -127,6 +127,7 @@ export const UI_STRINGS = {
   voterOf: { en: "of", fr: "sur", ta: "இல்" },
   voterAnswerQuestion: { en: "Answer question", fr: "Répondez à la question", ta: "கேள்விக்குப் பதிலளிக்கவும்" },
   voterWaitingCredential: { en: "Waiting for ballot credential", fr: "En attente du justificatif de vote", ta: "வாக்குச் சான்றிற்குக் காத்திருக்கிறது" },
+  voterRequestCredentialFirst: { en: "Request a ballot credential first", fr: "Demandez d'abord un justificatif de vote", ta: "முதலில் வாக்குச் சான்றிற்கு கோரிக்கையிடவும்" },
   voterLoginToSubmit: { en: "Log in to submit", fr: "Connectez-vous pour soumettre", ta: "சமர்ப்பிக்க உள்நுழையவும்" },
   voterStart: { en: "Start", fr: "Commencer", ta: "தொடங்கு" },
   voterSolvingPow: { en: "Solving proof of work...", fr: "Calcul de la preuve de travail...", ta: "வேலைச் சான்றைக் கணக்கிடுகிறது..." },

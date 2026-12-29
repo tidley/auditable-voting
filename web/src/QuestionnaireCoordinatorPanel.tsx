@@ -3535,6 +3535,30 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     return availableWorkerStatuses.find((entry) => entry.workerNpub === workerNpub) ?? null;
   }, [availableWorkerStatuses, delegatedWorkerNpub]);
 
+  // Manual confirmation must be at least as strict as the auto-confirm effect
+  // below. Without this guard a coordinator could open the Guardian step of a
+  // Browser-only round, click Confirm configuration, and silently repoint the
+  // published summary at a saved Guardian that is not even running: the draft
+  // still said browser_only, voters were routed to the dead worker, and no
+  // credential was ever issued.
+  function getConfirmWorkerBlockReason() {
+    if (delegationMode !== "delegated_worker") {
+      return "Browser only is selected for this round. Confirming here would route voters to a Guardian anyway. Select the Guardian mode in Prepare first, or use Reset issuer to Browser only below.";
+    }
+    if (!normaliseWorkerNpub(delegatedWorkerNpub)) {
+      return "Create or select a Guardian account before confirming the configuration.";
+    }
+    if (!selectedWorkerStatus) {
+      return "No heartbeat from this Guardian yet. Start the Guardian, wait for its first heartbeat, then confirm. Confirming an offline Guardian leaves voters waiting for a credential that never arrives.";
+    }
+    const heartbeatMs = Date.parse(selectedWorkerStatus.heartbeatAt);
+    if (!Number.isFinite(heartbeatMs) || Date.now() - heartbeatMs > WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS) {
+      return `The last Guardian heartbeat is not fresh (it must be less than ${Math.round(WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS / 60000)} minutes old). Restart the Guardian and wait for a new heartbeat before confirming.`;
+    }
+    return null;
+  }
+  const confirmWorkerBlockReason = getConfirmWorkerBlockReason();
+
   useEffect(() => {
     const summaryIssuerNpub = loadElectionSummary(questionnaireId)?.issueBlindTokensWorker?.workerNpub ?? null;
     props.onIssuerStatusChange?.({
@@ -4770,6 +4794,14 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     }
     if (delegatedWorkerCapabilities.length === 0) {
       setStatus(`${options?.statusPrefix ? `${options.statusPrefix} ` : ""}Select at least one audit proxy capability.`);
+      return;
+    }
+    // Defensive: the Confirm button is disabled for these states, but keep the
+    // manual entry point itself safe too. Auto-confirm already enforces both the
+    // delegated mode and a fresh heartbeat.
+    const blockReason = getConfirmWorkerBlockReason();
+    if (options?.forceConfigSync && blockReason) {
+      setStatus(blockReason);
       return;
     }
     const controlRelays = parseDelegatedControlRelays(delegatedWorkerControlRelays);
@@ -6460,10 +6492,14 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                     <UiButton
                       icon='check'
                       className='simple-voter-primary simple-voter-primary-wide simple-delegate-confirm-button'
+                      isDisabled={Boolean(confirmWorkerBlockReason)}
                       onPress={() => void delegateToWorker({ forceConfigSync: true })}
                     >
                       Confirm configuration
                     </UiButton>
+                    {confirmWorkerBlockReason ? (
+                      <p className='simple-voter-note' role='status'>{confirmWorkerBlockReason}</p>
+                    ) : null}
                   </div>
                 </section>
 

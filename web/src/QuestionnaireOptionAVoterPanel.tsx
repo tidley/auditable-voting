@@ -898,6 +898,11 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   });
 
   const inviteContext = useMemo(() => parseInviteFromUrl(), []);
+  // Email admission links are not open invitations: wait for the code before
+  // any automatic request. Generic/public invite links retain their behaviour.
+  const requiresAdmissionCode = useMemo(() => (
+    new URL(window.location.href).searchParams.get("admission") === "code"
+  ), []);
   const [electionId, setElectionId] = useState(inviteContext.electionId ?? deriveElectionId());
   const previousElectionIdRef = useRef(electionId);
   const announcedQuestionnaireIds = useMemo(() => (
@@ -2814,7 +2819,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   }
 
   useEffect(() => {
-    if (settingsMode || !runtime || !snapshot?.loginVerified) {
+    if (requiresAdmissionCode || settingsMode || !runtime || !snapshot?.loginVerified) {
       return;
     }
     if (snapshot.blindRequestSent || snapshot.credentialReady || snapshot.submission) {
@@ -3083,7 +3088,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   }
 
   useEffect(() => {
-    if (settingsMode || !runtime || !snapshot || !snapshot.loginVerified) {
+    if (requiresAdmissionCode || settingsMode || !runtime || !snapshot || !snapshot.loginVerified) {
       return;
     }
     if (inviteContext.inviteCode) {
@@ -3343,7 +3348,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   }, [runtime, props.localVoterNsec, snapshot?.loginVerified, snapshot?.blindRequestSent, snapshot?.credentialReady, snapshot?.submission]);
 
   useEffect(() => {
-    if (!runtime || !props.requestBlindBallotNonce || props.requestBlindBallotNonce <= 0) {
+    if (requiresAdmissionCode || !runtime || !props.requestBlindBallotNonce || props.requestBlindBallotNonce <= 0) {
       return;
     }
     try {
@@ -3886,7 +3891,12 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const submitFromQuestionNavLabel = firstMissingRequiredQuestionIndex >= 0
     ? `${t("voterAnswerQuestion")} ${firstMissingRequiredQuestionIndex + 1}`
     : !questionnaireCredentialReady
-      ? t("voterWaitingCredential")
+      // Only say we are waiting once a request has actually gone out. A voter
+      // who has not entered an admission code yet has nothing in flight, and
+      // "Waiting for ballot credential" read as if the app were stuck.
+      ? snapshotForAction?.blindRequestSent
+        ? t("voterWaitingCredential")
+        : t("voterRequestCredentialFirst")
     : !snapshotForAction?.loginVerified
         ? t("voterLoginToSubmit")
         : submitInFlight
