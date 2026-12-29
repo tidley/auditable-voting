@@ -9351,8 +9351,8 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                    {knownVoterInviteStatus ? <p className='simple-voter-note'>{knownVoterInviteStatus}</p> : null}
 	                    {admittedVoterStatus ? <p className='simple-voter-note'>{admittedVoterStatus}</p> : null}
                       <details className='simple-organiser-disclosure'>
-                        <summary>Printed admission codes</summary>
-                        <PaperBallotCoordinatorPanel key={optionAElectionId} electionId={optionAElectionId} definition={readCachedQuestionnaireDefinition(optionAElectionId)} runtime={optionACoordinatorRuntime} onAdmissionsChanged={() => setKnownVoterInviteRefreshNonce((value) => value + 1)} />
+                        <summary>Paper ballots</summary>
+                        <PaperBallotCoordinatorPanel key={optionAElectionId} voterUrl={publicQuestionnaireInviteUrl} electionId={optionAElectionId} definition={readCachedQuestionnaireDefinition(optionAElectionId)} runtime={optionACoordinatorRuntime} onAdmissionsChanged={() => setKnownVoterInviteRefreshNonce((value) => value + 1)} />
                       </details>
 	                    {optionAElectionId ? (
 	                      <>

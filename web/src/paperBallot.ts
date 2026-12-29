@@ -32,14 +32,14 @@ export function generatePaperBallot(input: {
     questions: input.definition.questions.map((question) => {
       const condition = question.showIf;
       if (!condition) return { ...question };
-      const index = input.definition.questions.findIndex((candidate) => candidate.questionId === condition.dependsOnQuestionId);
-      const parent = input.definition.questions[index];
+      const parent = input.definition.questions.find(candidate => candidate.questionId === condition.dependsOnQuestionId);
+      const label = questionLabels.get(condition.dependsOnQuestionId) ?? condition.dependsOnQuestionId;
       const answer = condition.requiredAnswer;
       const requirement = answer.answerType === "yes_no"
-        ? `answered ${answer.value ? "Yes" : "No"}.`
-        : `includes all of: ${answer.selectedOptionIds.map((id) => parent?.type === "multiple_choice"
-          ? resolveLocalised(parent.options.find((option) => option.optionId === id)?.label, "en") || id : id).join("; ")}. Other selections are allowed.`;
-      return { ...question, conditionInstruction: `Answer only if question ${questionLabels.get(condition.dependsOnQuestionId) ?? condition.dependsOnQuestionId} (${resolveLocalised(parent?.prompt, "en") || condition.dependsOnQuestionId}) is applicable and ${requirement} Otherwise leave blank.` };
+        ? `${answer.value ? "Yes" : "No"} for question ${label}.`
+        : `all of these for question ${label}: ${answer.selectedOptionIds.map(id => parent?.type === "multiple_choice"
+          ? resolveLocalised(parent.options.find(option => option.optionId === id)?.label, "en") || id : id).join("; ")}.${parent?.type === "multiple_choice" && parent.multiSelect ? " Other choices are OK." : ""}`;
+      return { ...question, conditionInstruction: `Answer only if you chose ${requirement} Otherwise leave blank.` };
     }),
   };
 }

@@ -19,9 +19,9 @@ flowchart TD
     A[Organiser prepares questions and eligibility] --> B[Publish signed definition]
     B --> C{Admission route}
     C --> D[General or private invitation]
-    C --> E[Paper code and master-list number]
+    C --> E[Printed or emailed code]
     D --> F[Issuer checks eligibility]
-    E --> G[Locally derive combined election / number / code hash]
+    E --> G[Derive admission hash locally — number only for legacy codes]
     G --> F
     F --> H{Valid request during election window?}
     H -->|No| I[Explain rejection or pending approval; correct and retry]
@@ -83,13 +83,12 @@ both issuer and ballot worker, that operator has both roles' visibility.
    or paper/email credential codes. For timing mitigation, set the signed private-worker identity,
    DM relay allowlist, threshold and deadline, with queue/release delegation,
    before publishing. Do not add these to an already immutable definition.
-5. Publish the definition and open/select that questionnaire in Organiser so its
-   issuer runtime is available. Under **Session → Results & Voters** (Voters),
-   find **Paper ballot access**. For paper, enter master-list numbers and a future
-   expiry; generate and print the ten-digit numeric admission codes (legacy alphanumeric codes remain accepted). Printouts are
-   sensitive bearer material. Stored admission records retain the combined
-   election/number/code hash plus lifecycle metadata, not the plain values or
-   a separate roster hash.
+5. Publish and open **Voters → Paper ballots**. Paste master-list numbers.
+   Check the count and local expiry. Select **Generate printable codes**, then
+   **Open printable ballots**. Print or save as PDF before leaving.
+   Give each voter only their own pages. Share the voting link if no QR appears.
+   The issuer keeps an election/code hash and lifecycle metadata, not the
+   roster. Older hashes also use the master-list number.
 6. For resident email, start the loopback coordinator companion with
    `npm --prefix web run email:sender` and open its local URL. In **Resident
    email admission**, one **Import** action loads an editable resident CSV;
@@ -114,13 +113,21 @@ both issuer and ballot worker, that operator has both roles' visibility.
    not use automatic expected-count completion; the organiser controls closure.
 10. Ask an Observer to verify the result independently.
 
+### Paper ballots
+
+```mermaid
+flowchart LR
+  A[Voters: Paper ballots] --> B[Generate and print] --> C[Hand out privately]
+  C --> D[Scan or open link] --> E[Use admission code] --> F[Submit online] --> G[Check receipt]
+```
+
 ## 5. Voter tutorial
 
-1. Open the questionnaire invite. With a printed or emailed admission code,
-   enter the code in the admission fields on Vote. Only older alphanumeric codes
-   also ask for the master-list number. These inputs derive the admission hash
-   locally; they are not part of the anonymous ballot.
-2. Send the access request. Correct a mistyped admission entry while access is
+1. Scan the QR or open your invite. For a paper or email code, enter the ten
+   digits and select **Use admission code**. Older codes with letters also
+   need a master-list number. Marks on paper do not count. Submit online.
+   Neither the number nor the code goes into your anonymous ballot.
+2. Correct a mistyped admission entry while access is
    pending. Wait for the blind credential; sending the request is not admission.
    A valid code is bound to the admitted identity and cannot admit another
    identity. Keep this browser state or its encrypted backup for recovery.

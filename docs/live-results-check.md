@@ -2,6 +2,14 @@
 
 27 December 2026 · baseline `08bff74` · local Chromium, organiser in Browser only mode, independent public auditor. Diagnostic Vite build using existing WASM packages, not a clean release build. No real voters, email deliveries or live elections.
 
+## Paper handoff · 29 December 2026
+
+Local Chromium, fresh organiser, voter and auditor contexts. The locally served diagnostic bundle used an intercepted HTTPS test origin so the print link was scannable. No real roster, phones, printers or email. TypeScript and nine targeted suites passed (129 tests). NGit trigger: `8962c3c47627d0fe666debfed0ca22bcc77179187a35ef3ecde7c53f3a9709ac`.
+
+- **Public relays, one synthetic vote.** Render A4, rasterise at 120 dpi, decode the QR offline, then open that exact URL in the voter context. Type the printed digits and choose **Use admission code**. The ballot became available after 7,773 ms. From Submit, the receipt appeared at 91 ms. The organiser and auditor received the final event at 684 and 682 ms, respectively. Accepted counts appeared at 920 and 901 ms (40 ms sampling). Both showed Yes 100% (1). The organiser stored one redemption. `relay.primal.net` and `relay.nostr.net` acknowledged the final ballot. Single observation, not a service guarantee.
+- **Local relay only.** Two distinct codes, one per A4 page. Both scans yielded the same public link with only `role`, `q` and `coordinator`. The saved HTML reopened offline with the same codes. A mistyped code followed by correction in the same browser produced one redemption, one accepted vote and one unused code. Checked 320 and 375 px layouts, older-code entry, invalid paste and switching back to numeric entry.
+- **Print volume, local only.** 1,000 unique codes in 426 ms from Generate to the print link. Opening and inspecting the 1,000 worksheets took another 695 ms. A single QR path was reused. This measures document preparation, not printing, network recovery or 1,000 simultaneous admissions.
+
 ## Results path
 
 Run `node web/e2e/live-results-load.mjs web/dist` from the repository root after building the web app (Node 24, Playwright Chromium). It routes all relay sockets to loopback. This fixture injects signed final responses with pre-issued proofs for a single Yes/No question. It does **not** simulate 1,000 simultaneous admissions. Each delay runs from injecting the last event in a group to observing the accepted count on screen (40 ms sampling).

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import PaperBallotCodeInput from './PaperBallotCodeInput';
-import { isPaperBallotCode, normalisePaperBallotCode } from './paperBallotAdmission';
+import { isPaperBallotCode } from './paperBallotAdmission';
 import { createPortal } from "react-dom";
 import { finalizeEvent, getPublicKey, nip19, nip44 } from "nostr-tools";
 import {
@@ -827,6 +827,10 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const [runtime, setRuntime] = useState<QuestionnaireOptionAVoterRuntime | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [paperBallotCode, setPaperBallotCode] = useState("");
+  const [olderCode, setOlderCode] = useState(false);
+  const [codeInvalid, setCodeInvalid] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [codeError, setCodeError] = useState("");
   const [paperBallotMasterlistNumber, setPaperBallotMasterlistNumber] = useState("");
   const [privateInviteBlock, setPrivateInviteBlock] = useState<PrivateInviteBlockState | null>(null);
   const [signedInNpub, setSignedInNpub] = useState<string>("");
@@ -928,6 +932,11 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   useEffect(() => {
     if (previousElectionIdRef.current !== currentQuestionnaireId) {
       setQuestionnaireStarted(false);
+      setPaperBallotCode("");
+      setPaperBallotMasterlistNumber("");
+      setOlderCode(false);
+      setCodeInvalid(false);
+      setCodeError("");
       previousElectionIdRef.current = currentQuestionnaireId;
     }
   }, [currentQuestionnaireId]);
@@ -2779,21 +2788,28 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   }
 
   async function requestPaperBallot() {
-    if (!runtime) {
-      return;
-    }
+    if (!runtime || sendingCode) return;
+    setSendingCode(true);
+    setCodeError("");
     try {
       await runtime.requestPaperBallotAdmission({
         code: paperBallotCode,
-        masterlistNumber: paperBallotMasterlistNumber,
+        masterlistNumber: olderCode ? paperBallotMasterlistNumber : "",
       });
+      if (previousElectionIdRef.current !== currentQuestionnaireId) return;
       setPaperBallotCode("");
       setPaperBallotMasterlistNumber("");
+      setOlderCode(false);
       setActiveInvite(null);
       setStatus("Request sent. Waiting for your anonymous ballot…");
+      setQuestionnaireStarted(true);
       setRefreshNonce((value) => value + 1);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not request paper ballot access.");
+      if (previousElectionIdRef.current === currentQuestionnaireId) {
+        setCodeError(error instanceof Error ? error.message : "Could not request a ballot. Try again here.");
+      }
+    } finally {
+      setSendingCode(false);
     }
   }
 
@@ -4516,21 +4532,40 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     && !questionnaireStarted
     && !responseSubmittedForCurrentQuestionnaire
     && !allQuestionResponsesSubmitted;
+  const codeHasLetters = /[A-Z]/i.test(paperBallotCode);
+  const enteringCode = Boolean(paperBallotCode && !snapshot?.credentialReady && !snapshot?.submission);
+  const canUseCode = snapshot?.loginVerified && !privateInviteBlock && !proofOfWorkInFlight
+    && !sendingCode && !codeInvalid && (!codeHasLetters || Boolean(paperBallotMasterlistNumber.trim()))
+    && isPaperBallotCode(paperBallotCode);
   const paperBallotAccess = !snapshot?.credentialReady && !snapshot?.submission ? <div className='simple-paper-ballot-access'>
-          <p className='simple-voter-note'>Have an emailed or printed admission code? Enter the code. Email is only the delivery method; the code is the same as a printed admission code. These details are used only to admit you and never form part of your ballot.</p>
-          <PaperBallotCodeInput value={paperBallotCode} onChange={setPaperBallotCode} />
-          <details className='simple-organiser-disclosure'>
-            <summary>Older code? Add master-list number</summary>
-            <label className='simple-voter-field'>
-              <span>Master-list number</span>
-              <input className='simple-voter-input simple-paper-masterlist-input' value={paperBallotMasterlistNumber} onChange={(event) => setPaperBallotMasterlistNumber(event.target.value)} autoComplete='off' spellCheck={false} />
-            </label>
-            <p className='simple-voter-note'>Only older alphanumeric admission codes need this. New numeric codes do not.</p>
-          </details>
-          <UiButton icon='key' className='simple-voter-secondary' isDisabled={!snapshot?.loginVerified || Boolean(privateInviteBlock) || proofOfWorkInFlight || !isPaperBallotCode(normalisePaperBallotCode(paperBallotCode))} onPress={() => void requestPaperBallot()}>
-            Use admission code
-          </UiButton>
-        </div> : null;
+    <p className='simple-voter-note'>{snapshot?.blindRequest?.paperBallotAdmissionKey
+      ? 'Waiting for your ballot. Mistyped your code? Enter it again here.'
+      : 'Use your printed or emailed code. It stays off your ballot.'}</p>
+    <PaperBallotCodeInput key={currentQuestionnaireId} value={paperBallotCode} numeric={!olderCode}
+      onInvalidChange={setCodeInvalid} onChange={value => {
+        setPaperBallotCode(value);
+        setCodeError("");
+        if (/[A-Z]/i.test(value)) setOlderCode(true);
+      }} />
+    <details className='simple-organiser-disclosure' open={olderCode} onToggle={event => {
+      const open = event.currentTarget.open;
+      setOlderCode(open);
+      if (!open) setPaperBallotMasterlistNumber("");
+    }}>
+      <summary>Older code with letters?</summary>
+      <label className='simple-voter-field'>
+        <span>Master-list number</span>
+        <input className='simple-voter-input simple-paper-masterlist-input' value={paperBallotMasterlistNumber} onChange={(event) => setPaperBallotMasterlistNumber(event.target.value)} autoComplete='off' spellCheck={false} />
+      </label>
+      <p className='simple-voter-note'>Enter the number printed with your older code.</p>
+    </details>
+    {codeHasLetters && !olderCode && <p className='simple-voter-note'>Open “Older code” to add your master-list number.</p>}
+    <UiButton icon='key' variant={enteringCode ? 'primary' : 'secondary'}
+      className={enteringCode ? 'simple-voter-primary' : 'simple-voter-secondary'} isDisabled={!canUseCode} onPress={() => void requestPaperBallot()}>
+      {sendingCode ? 'Requesting ballot…' : 'Use admission code'}
+    </UiButton>
+    {codeError && <p className='simple-voter-note' role='alert'>{codeError}</p>}
+  </div> : null;
   const ballotStatusSection = (
     <section id='questionnaire-ballot-status' className='simple-settings-card' aria-label='Ballot status'>
       <h4 className='simple-voter-section-title'>Ballot status</h4>
@@ -4801,8 +4836,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
             <UiButton
               icon='chevronRight'
               iconPosition='end'
-              variant='primary'
-              className='simple-voter-primary simple-questionnaire-answer-next'
+              variant={enteringCode ? 'secondary' : 'primary'}
+              className={enteringCode ? 'simple-voter-secondary' : 'simple-voter-primary simple-questionnaire-answer-next'}
               isDisabled={proofOfWorkInFlight}
               onPress={() => void startQuestionnaire()}
             >

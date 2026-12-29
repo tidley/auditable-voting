@@ -28,12 +28,14 @@ describe("PaperBallotCoordinatorPanel", () => {
       onAdmissionsChanged={onAdmissionsChanged}
     />);
 
-    fireEvent.change(screen.getByLabelText("Master-list numbers"), { target: { value: "ML-001" } });
-    fireEvent.change(screen.getByLabelText("Code expiry"), { target: { value: "2030-01-01T12:30" } });
+    expect((screen.getByLabelText("Code expiry") as HTMLInputElement).value).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Master-list numbers"), { target: { value: "ML-001, ml-001" } });
+    expect(screen.getByText("1 new voter · 1 duplicate skipped")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Generate printable codes" }));
 
     await waitFor(() => expect(onAdmissionsChanged).toHaveBeenCalledOnce());
     expect(runtime.addPaperBallotAdmissions).toHaveBeenCalledOnce();
+    expect(runtime.addPaperBallotAdmissions.mock.calls[0][0]).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Generate printable codes" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("already generated"));
     expect(runtime.addPaperBallotAdmissions).toHaveBeenCalledOnce();
@@ -49,6 +51,21 @@ describe("PaperBallotCoordinatorPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate printable codes" }));
 
     expect(await screen.findByText("Code expiry must be in the future.")).toBeTruthy();
+    expect(runtime.addPaperBallotAdmissions).not.toHaveBeenCalled();
+  });
+
+  it("defaults to the voting window and refuses expiry before opening", () => {
+    const runtime = { addPaperBallotAdmissions: vi.fn() };
+    const openAt = Math.floor(Date.now() / 1000) + 3 * 86400;
+    const closeAt = openAt + 3600;
+    render(<PaperBallotCoordinatorPanel electionId="q_paper" definition={{ ...definition, openAt, closeAt }} runtime={runtime as never} />);
+    const field = screen.getByLabelText("Code expiry") as HTMLInputElement;
+    expect(Date.parse(field.value)).toBeGreaterThan(openAt * 1000);
+    expect(Date.parse(field.value)).toBeLessThanOrEqual(closeAt * 1000);
+    fireEvent.change(screen.getByLabelText("Master-list numbers"), { target: { value: "ML-001" } });
+    fireEvent.change(field, { target: { value: new Date((openAt - 3600) * 1000).toISOString() } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate printable codes" }));
+    expect(screen.getByRole("status").textContent).toContain("after voting opens");
     expect(runtime.addPaperBallotAdmissions).not.toHaveBeenCalled();
   });
 

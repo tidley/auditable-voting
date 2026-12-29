@@ -4624,8 +4624,11 @@ input.simple-paper-code-character {
 .simple-paper-code-separator { color: var(--simple-muted); font-size: 1.3rem; }
 .simple-paper-code-field .simple-voter-note { margin: 8px 0 0; font-size: .82rem; }
 .simple-paper-code-field [role='status']:empty { display: none; }
+.simple-paper-ballot-access .simple-voter-note { color: var(--simple-text); }
+.simple-paper-ballot-access [role='alert'], .simple-paper-code-field [aria-invalid='true'] { color: var(--danger-text); }
 @media (max-width: 480px) {
-  .simple-paper-code-digits { grid-template-columns: minmax(0, 1fr) auto; max-width: 18rem; }
+  .simple-paper-code-digits { grid-template-columns: minmax(0, 1fr); max-width: 18rem; }
+  .simple-paper-code-separator { display: none; }
   .simple-paper-code-group:last-child { grid-column: 1; }
 }
 

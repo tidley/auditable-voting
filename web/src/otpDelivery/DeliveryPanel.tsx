@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { QuestionnaireDefinition } from "../questionnaireProtocol";
 import type { QuestionnaireOptionACoordinatorRuntime } from "../questionnaireOptionARuntime";
 import {
+  batchDefaultExpiry,
   createPaperBallotAdmissionSheet,
   formatPaperBallotCode,
   paperBallotExpiryToIsoUtc,
@@ -89,11 +90,7 @@ async function probeSenderHealth(endpoints: ReturnType<typeof emailSenderEndpoin
   return { service: health.service, transports, maxRecipients: health.maxRecipients };
 }
 
-export function batchDefaultExpiry(now = new Date()): string {
-  const expiry = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${expiry.getFullYear()}-${pad(expiry.getMonth() + 1)}-${pad(expiry.getDate())}T${pad(expiry.getHours())}:${pad(expiry.getMinutes())}`;
-}
+export { batchDefaultExpiry } from '../paperBallotAdmission';
 
 function csvHeader(csv: string): string[] {
   const first = csv.split(/\r?\n/).find((line) => line.trim());

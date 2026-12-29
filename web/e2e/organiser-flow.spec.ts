@@ -41,9 +41,9 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByLabel('Voter npub', { exact: true })).toBeVisible();
     await expect(page.getByRole('status', { name: 'Ballot issuer status' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Printed admission codes', exact: true })).toBeHidden();
-    await page.locator('summary').filter({ hasText: 'Printed admission codes' }).click();
+    await page.locator('summary').filter({ hasText: 'Paper ballots' }).click();
     await expect(page.getByRole('heading', { name: 'Printed admission codes', exact: true })).toBeVisible();
-    await expect(page.getByText('Save or print codes before leaving. Do not generate another batch for the same roster.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Print before leaving. New codes do not cancel old ones.', { exact: true })).toBeVisible();
     for (const width of [1280, 375, 320]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);

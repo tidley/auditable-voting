@@ -54,5 +54,5 @@ function CodeEntryHarness() {
 createRoot(root).render(React.createElement(React.Fragment, null, React.createElement(PaperBallotCoordinatorPanel, {
   electionId: definition.questionnaireId,
   definition,
-  runtime: { addPaperBallotAdmission() {} } as never,
+  runtime: { addPaperBallotAdmissions() {} } as never,
 }), React.createElement(CodeEntryHarness)));
