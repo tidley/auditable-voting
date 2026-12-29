@@ -1212,7 +1212,14 @@ export class QuestionnaireOptionAVoterRuntime {
       throw new OptionARuntimeError("invalid_submission", "Enter the ten-digit admission code. If this is an older code, also enter its master-list number.");
     }
     this.paperBallotAdmissionKey = registryKey;
-    return this.requestBlindBallot({ forceResend: true });
+    const result = await this.requestBlindBallot({ forceResend: true });
+    // An automatic request may have captured its payload before the code was entered.
+    // Reuse its saved request and secrets, not its uncoded delivery result.
+    if (this.paperBallotAdmissionKey === registryKey && !result.credentialReady && !result.submission
+      && result.blindRequest && result.blindRequest.paperBallotAdmissionKey !== registryKey) {
+      return this.requestBlindBallot({ forceResend: true });
+    }
+    return result;
   }
 
   getFlags() {
@@ -4310,8 +4317,7 @@ export class QuestionnaireOptionACoordinatorRuntime {
       // A new request can arrive after the current pass took its queue snapshot.
       do {
         this.liveRequestsPending = false;
-        await this.processPendingBlindRequests();
-        await this.publishPendingBlindIssuancesToDm();
+        await this.processPendingBlindRequests({ publishIssuances: true });
       } while (this.liveRequestsPending);
     })().finally(() => {
       this.liveBlindRequestProcessInFlight = null;
@@ -6280,17 +6286,30 @@ export class QuestionnaireOptionACoordinatorRuntime {
     return delivered;
   }
 
-  async processPendingBlindRequests() {
-    if (this.processBlindRequestsInFlight) {
-      return this.processBlindRequestsInFlight;
-    }
-    this.processBlindRequestsInFlight = this.processPendingBlindRequestsInternal().finally(() => {
+  async processPendingBlindRequests(options?: { publishIssuances?: boolean }) {
+    // Manual approval or a mailbox sync may enqueue requests after the live pass
+    // took its snapshot. Wait for it, then process the current queue.
+    while (this.processBlindRequestsInFlight) await this.processBlindRequestsInFlight;
+    const acknowledgements = new Map<string, BlindBallotRequest[]>();
+    const sendReceipts = () => this.deliverByRecipient(acknowledgements.values(), async (requests) => {
+      for (const request of requests) await this.publishBlindRequestAckDm(request);
+    });
+    this.processBlindRequestsInFlight = this.processPendingBlindRequestsInternal(acknowledgements).then(async (state) => {
+      // Admission is persisted. Prioritise credentials but keep interactive signer prompts serial.
+      if (options?.publishIssuances && this.fallbackNsec?.trim()) {
+        await Promise.all([this.publishPendingBlindIssuancesToDm(), sendReceipts()]);
+      } else {
+        if (options?.publishIssuances) await this.publishPendingBlindIssuancesToDm();
+        await sendReceipts();
+      }
+      return state;
+    }).finally(() => {
       this.processBlindRequestsInFlight = null;
     });
     return this.processBlindRequestsInFlight;
   }
 
-  private async processPendingBlindRequestsInternal() {
+  private async processPendingBlindRequestsInternal(acknowledgements: Map<string, BlindBallotRequest[]>) {
     if (!this.state || !this.coordinatorNpub) {
       throw new OptionARuntimeError("not_logged_in", "Organiser login is required.");
     }
@@ -6301,7 +6320,6 @@ export class QuestionnaireOptionACoordinatorRuntime {
         electionId: this.electionId,
       });
     }
-    const acknowledgements = new Map<string, BlindBallotRequest[]>();
     const queueAck = (request: BlindBallotRequest) => {
       const requests = acknowledgements.get(request.invitedNpub) ?? [];
       requests.push(request);
@@ -6564,9 +6582,6 @@ export class QuestionnaireOptionACoordinatorRuntime {
     if (stateChanged || pendingAuthorizationsChanged) {
       this.persistCoordinatorState("process_pending_blind_requests");
     }
-    await this.deliverByRecipient(acknowledgements.values(), async (requests) => {
-      for (const request of requests) await this.publishBlindRequestAckDm(request);
-    });
     return this.state;
   }
 

@@ -16,7 +16,7 @@ function publicPaperLink(value: string | undefined, electionId: string) {
   try { url = new URL(value); } catch { return; }
   if (url.protocol !== 'https:' || url.origin !== window.location.origin || url.searchParams.get('q') !== electionId) return;
   return buildQuestionnaireInviteUrl({
-    electionId, login: false, coordinatorNpub: url.searchParams.get('coordinator'), relays: url.searchParams.getAll('relay'),
+    electionId, login: false, admissionByCode: true, coordinatorNpub: url.searchParams.get('coordinator'), relays: url.searchParams.getAll('relay'),
   });
 }
 

@@ -100,7 +100,7 @@ describe("Resident email admission", () => {
   });
 
   it("sets a 24-hour batch default without deleting imported residents", async () => {
-    expect(emailVoterUrl(AUTO_REQUEST_INVITE_URL)).toBe(VOTER_URL);
+    expect(emailVoterUrl(AUTO_REQUEST_INVITE_URL)).toBe(`${VOTER_URL}&admission=code`);
     expect(emailVoterUrl(`${VOTER_URL}&request_ballot=1`)).not.toContain("request_ballot");
     const now = new Date("2026-01-05T10:15:00");
     expect(batchDefaultExpiry(now)).toBe("2026-01-06T10:15");

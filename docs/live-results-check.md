@@ -2,6 +2,31 @@
 
 27 December 2026 · baseline `08bff74` · local Chromium, organiser in Browser only mode, independent public auditor. Diagnostic Vite build using existing WASM packages, not a clean release build. No real voters, email deliveries or live elections.
 
+## Credential delivery · 29 December 2026
+
+```mermaid
+flowchart LR
+  A[Paper QR or email link] --> B[Enter code] --> C[Request ballot]
+  C --> D[Check admission and save issuance]
+  D --> E[Send credential]
+  D --> F[Confirm request]
+```
+
+New paper and email links use `admission=code` to wait for input. This is a public UI hint, not authorisation. Older links still work: if a pending request missed the code, resend with the same request and recovery secrets. The local organiser sends the credential and receipt in parallel. Interactive signers send the credential first.
+
+Local Chromium, Browser only, separate voter contexts. Timed **Use admission code** to visible answers with the code form gone. One run per case, compared with `f926b80`. Each used a fresh round and the URL decoded from the printed sheet.
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| Public relays, one synthetic voter | 11,799 ms | 1,671 ms |
+| Local relay, delay all write receipts by 850 ms | 2,147 ms | 1,506 ms |
+| Local relay, 12 simultaneous voters, median | 17.19 s | 14.10 s |
+| Same 12 voters, slowest | 19.01 s | 15.71 s |
+
+- **Public:** the baseline reused an uncoded request and retried at 7,358 ms. The new run sent one coded request. Signing to credential publication start fell from 1,941 to 1 ms. Some relays rejected copies (37 negatives across 99 outgoing events). `relay.primal.net` and `relay.nostr.net` accepted the final ballot. Both views showed one Yes. Results after Submit were slower in this sample: organiser 548 → 1,602 ms, auditor 520 → 1,862 ms. Network conditions vary.
+- **Isolated:** both 12-voter runs redeemed 12 codes, returned 12 receipts and showed six Yes and six No on both screens. Serial signing and delivery after each queue snapshot still delay a burst. This is not evidence for 1,000 concurrent admissions. A separate run delayed only voter write receipts by 1,700 ms. The ballot opened after 1,478 ms, before the write completed. A corrected mistyped code also produced one redemption and one vote.
+- **Checks:** TypeScript, Vite and 251 tests across 14 suites. NGit diagnostic build `dc20be87dbbf173a393e6cb23d54f95ab8cd10d59df945ac3355b68bb14bc8b6`, reusing the existing WASM packages.
+
 ## Paper handoff · 29 December 2026
 
 Local Chromium, fresh organiser, voter and auditor contexts. The locally served diagnostic bundle used an intercepted HTTPS test origin so the print link was scannable. No real roster, phones, printers or email. TypeScript and nine targeted suites passed (129 tests). NGit trigger: `8962c3c47627d0fe666debfed0ca22bcc77179187a35ef3ecde7c53f3a9709ac`.

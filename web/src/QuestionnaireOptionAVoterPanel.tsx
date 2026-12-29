@@ -829,7 +829,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const [paperBallotCode, setPaperBallotCode] = useState("");
   const [olderCode, setOlderCode] = useState(false);
   const [codeInvalid, setCodeInvalid] = useState(false);
-  const [sendingCode, setSendingCode] = useState(false);
+  const [sendingCodeFor, setSendingCodeFor] = useState<string | null>(null);
   const [codeError, setCodeError] = useState("");
   const [paperBallotMasterlistNumber, setPaperBallotMasterlistNumber] = useState("");
   const [privateInviteBlock, setPrivateInviteBlock] = useState<PrivateInviteBlockState | null>(null);
@@ -940,6 +940,11 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       previousElectionIdRef.current = currentQuestionnaireId;
     }
   }, [currentQuestionnaireId]);
+  const sendingCode = sendingCodeFor === currentQuestionnaireId;
+  useEffect(() => {
+    // The subscribed credential can arrive while slower relays still owe a write receipt.
+    if (sendingCode && snapshot?.credentialReady) setQuestionnaireStarted(true);
+  }, [sendingCode, snapshot?.credentialReady]);
   const draftPersistenceVoterNpub = signedInNpub.trim() || snapshot?.invitedNpub?.trim() || props.localVoterNpub?.trim() || "";
   const draftPersistenceKey = useMemo(
     () => optionAVoterDraftStorageKey(currentQuestionnaireId, draftPersistenceVoterNpub),
@@ -964,6 +969,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       ?? (questionnaireDefinition?.questionnaireId === currentQuestionnaireId ? questionnaireDefinition : null)
       ?? readCachedQuestionnaireDefinition(currentQuestionnaireId)
     : null;
+  const waitForAdmissionCode = inviteContext.electionId === currentQuestionnaireId
+    && new URLSearchParams(window.location.search).get("admission") === "code";
   const autoRequestBlindSigningKeyReady = Boolean(
     (activeInvite?.electionId === currentQuestionnaireId ? activeInvite.blindSigningPublicKey : null)
     ?? (snapshot?.inviteMessage?.electionId === currentQuestionnaireId ? snapshot.inviteMessage.blindSigningPublicKey : null)
@@ -2789,7 +2796,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
 
   async function requestPaperBallot() {
     if (!runtime || sendingCode) return;
-    setSendingCode(true);
+    setSendingCodeFor(currentQuestionnaireId);
     setCodeError("");
     try {
       await runtime.requestPaperBallotAdmission({
@@ -2801,7 +2808,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       setPaperBallotMasterlistNumber("");
       setOlderCode(false);
       setActiveInvite(null);
-      setStatus("Request sent. Waiting for your anonymous ballot…");
+      if (!runtime.getSnapshot()?.credentialReady) setStatus("Request sent. Waiting for your anonymous ballot…");
       setQuestionnaireStarted(true);
       setRefreshNonce((value) => value + 1);
     } catch (error) {
@@ -2809,7 +2816,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         setCodeError(error instanceof Error ? error.message : "Could not request a ballot. Try again here.");
       }
     } finally {
-      setSendingCode(false);
+      setSendingCodeFor((id) => id === currentQuestionnaireId ? null : id);
     }
   }
 
@@ -2833,7 +2840,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     if (settingsMode || !runtime || !snapshot?.loginVerified) {
       return;
     }
-    if (snapshot.blindRequestSent || snapshot.credentialReady || snapshot.submission) {
+    if (waitForAdmissionCode || snapshot.blindRequestSent || snapshot.credentialReady || snapshot.submission) {
       return;
     }
     const targetElectionId = snapshot.electionId?.trim();
@@ -2890,6 +2897,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   }, [
     activeInvite,
     autoRequestBlindSigningKeyReady,
+    waitForAdmissionCode,
     contextPendingInvites,
     currentQuestionnaireId,
     currentDefinition,
@@ -3102,7 +3110,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     if (settingsMode || !runtime || !snapshot || !snapshot.loginVerified) {
       return;
     }
-    if (inviteContext.inviteCode) {
+    if (waitForAdmissionCode || inviteContext.inviteCode) {
       return;
     }
     if (snapshot.blindRequestSent || snapshot.credentialReady || snapshot.submission) {
@@ -3162,7 +3170,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       delete autoRequestInFlightForRef.current[key];
       // Keep manual request available if automatic send cannot proceed yet.
     }
-  }, [activeInvite, autoRequestBlindSigningKeyReady, contextPendingInvites, currentQuestionnaireId, inviteContext.electionId, inviteContext.inviteCode, latestAnnouncedQuestionnaireId, runtime, settingsMode, snapshot]);
+  }, [activeInvite, autoRequestBlindSigningKeyReady, contextPendingInvites, currentQuestionnaireId, inviteContext.electionId, inviteContext.inviteCode, latestAnnouncedQuestionnaireId, runtime, settingsMode, snapshot, waitForAdmissionCode]);
 
   useEffect(() => {
     if (!runtime || !snapshot?.loginVerified || !snapshot.blindRequestSent || snapshot.credentialReady || snapshot.submission) {
@@ -4533,7 +4541,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     && !responseSubmittedForCurrentQuestionnaire
     && !allQuestionResponsesSubmitted;
   const codeHasLetters = /[A-Z]/i.test(paperBallotCode);
-  const enteringCode = Boolean(paperBallotCode && !snapshot?.credentialReady && !snapshot?.submission);
+  const enteringCode = Boolean((waitForAdmissionCode || paperBallotCode) && !snapshot?.credentialReady && !snapshot?.submission);
   const canUseCode = snapshot?.loginVerified && !privateInviteBlock && !proofOfWorkInFlight
     && !sendingCode && !codeInvalid && (!codeHasLetters || Boolean(paperBallotMasterlistNumber.trim()))
     && isPaperBallotCode(paperBallotCode);
@@ -4838,7 +4846,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
               iconPosition='end'
               variant={enteringCode ? 'secondary' : 'primary'}
               className={enteringCode ? 'simple-voter-secondary' : 'simple-voter-primary simple-questionnaire-answer-next'}
-              isDisabled={proofOfWorkInFlight}
+              isDisabled={proofOfWorkInFlight || sendingCode}
               onPress={() => void startQuestionnaire()}
             >
               {proofOfWorkInFlight

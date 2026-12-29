@@ -917,40 +917,23 @@ export async function fetchQuestionnaireActiveWorkerDelegationForCapability(inpu
   if (input.coordinatorNpub?.trim() && !expectedCoordinatorHex) {
     return null;
   }
-  const delegationEvents = await fetchQuestionnaireEventsWithFallback({
-    questionnaireId: input.questionnaireId,
-    kind: OPTIONA_WORKER_DELEGATION_KIND,
-    relays: input.relays,
-    readRelayLimit: input.readRelayLimit,
-    preferKindOnly: true,
-    limit: 200,
-    parseQuestionnaireIdFromEvent: (event) => parseWorkerDelegationEvent(event)?.electionId ?? null,
-  });
-  const coordinatorDelegationEvents = await fetchWorkerControlEventsByCoordinator({
-    questionnaireId: input.questionnaireId,
-    kind: OPTIONA_WORKER_DELEGATION_KIND,
-    relays: input.relays,
-    readRelayLimit: input.readRelayLimit,
-    coordinatorNpub: input.coordinatorNpub,
-  });
-  const revocationEvents = await fetchQuestionnaireEventsWithFallback({
-    questionnaireId: input.questionnaireId,
-    kind: OPTIONA_WORKER_DELEGATION_REVOCATION_KIND,
-    relays: input.relays,
-    readRelayLimit: input.readRelayLimit,
-    preferKindOnly: true,
-    limit: 200,
-    parseQuestionnaireIdFromEvent: (event) => parseWorkerDelegationRevocationEvent(event)?.electionId ?? null,
-  });
-  const coordinatorRevocationEvents = await fetchWorkerControlEventsByCoordinator({
-    questionnaireId: input.questionnaireId,
-    kind: OPTIONA_WORKER_DELEGATION_REVOCATION_KIND,
-    relays: input.relays,
-    readRelayLimit: input.readRelayLimit,
-    coordinatorNpub: input.coordinatorNpub,
-  });
+  const fetchControls = async (kind: number, parse: (event: Pick<NostrEvent, "kind" | "content">) => { electionId: string } | null) => {
+    // Older controls may be discoverable only by author. Both lookups are independent.
+    const [tagged, byCoordinator] = await Promise.all([
+      fetchQuestionnaireEventsWithFallback({
+        questionnaireId: input.questionnaireId, kind, relays: input.relays,
+        readRelayLimit: input.readRelayLimit, preferKindOnly: true, limit: 200,
+        parseQuestionnaireIdFromEvent: (event) => parse(event)?.electionId ?? null,
+      }),
+      fetchWorkerControlEventsByCoordinator({ ...input, kind }),
+    ]);
+    return mergeEventsById(tagged.events, byCoordinator);
+  };
+  const delegationEvents = await fetchControls(OPTIONA_WORKER_DELEGATION_KIND, parseWorkerDelegationEvent);
+  if (!delegationEvents.length) return null;
+  const revocationEvents = await fetchControls(OPTIONA_WORKER_DELEGATION_REVOCATION_KIND, parseWorkerDelegationRevocationEvent);
   const revocationIds = new Set(
-    mergeEventsById(revocationEvents.events, coordinatorRevocationEvents)
+    revocationEvents
       .map((event) => ({ event, revocation: parseWorkerDelegationRevocationEvent(event) }))
       .filter((entry): entry is { event: NostrEvent; revocation: WorkerDelegationRevocation } => Boolean(entry.revocation))
       .filter((entry) => entry.revocation.electionId === input.questionnaireId)
@@ -965,7 +948,7 @@ export async function fetchQuestionnaireActiveWorkerDelegationForCapability(inpu
       .map((entry) => entry.revocation.delegationId),
   );
   const nowMs = Date.now();
-  const active = mergeEventsById(delegationEvents.events, coordinatorDelegationEvents)
+  const active = delegationEvents
     .map((event) => ({ event, delegation: parseWorkerDelegationEvent(event) }))
     .filter((entry): entry is { event: NostrEvent; delegation: WorkerDelegationCertificate } => Boolean(entry.delegation))
     .filter((entry) => entry.delegation.electionId === input.questionnaireId)

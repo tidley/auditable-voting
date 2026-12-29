@@ -187,6 +187,7 @@ export function buildQuestionnaireInviteUrl(input: {
   inviteCode?: string | null;
   login?: boolean;
   autoRequestBallot?: boolean;
+  admissionByCode?: boolean;
   relays?: string[] | null;
   credentialsPerVoter?: 1 | 2 | null;
   ballotGroup?: string | null;
@@ -218,7 +219,9 @@ export function buildQuestionnaireInviteUrl(input: {
       url.searchParams.append("relay", trimmed);
     }
   }
-  if (input.autoRequestBallot) {
+  if (input.admissionByCode) {
+    url.searchParams.set("admission", "code");
+  } else if (input.autoRequestBallot) {
     url.searchParams.set("request_ballot", "1");
   }
   if (input.credentialsPerVoter === 2) {

@@ -175,6 +175,7 @@ function clearVoterInviteUrlContext() {
     "code",
     "request_ballot",
     "auto_request",
+    "admission",
     PUBLIC_LINK_FRESH_VOTER_PARAM,
   ]) {
     url.searchParams.delete(key);
