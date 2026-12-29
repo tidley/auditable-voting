@@ -1,5 +1,5 @@
 import { UiSelect } from "../ui/DesignLayer";
-import { useLocale } from "./LanguageContext";
+import { useLocaleSafe } from "./LanguageContext";
 import { type SupportedLocale } from "./types";
 import { t } from "./uiStrings";
 
@@ -17,7 +17,7 @@ const LOCALE_OPTIONS: Array<{ value: SupportedLocale; labelKey: "languageEnglish
  * Uses UiSelect from the design layer for consistent styling.
  */
 export function LanguageSwitcher() {
-  const { locale, setLocale } = useLocale();
+  const { locale, setLocale } = useLocaleSafe();
 
   return (
     <UiSelect

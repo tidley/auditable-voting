@@ -10,6 +10,9 @@ flowchart LR
   C --> D[Send delegation and round config] --> E[Publish certificate]
   E --> H[Configuration sent] --> I[Add voters]
   I --> F[Matching active heartbeat] --> G[Active]
+  J[Return to Guardian] --> K{Configuration changed?}
+  K -->|No| L[Show current status, no resend]
+  K -->|Yes| M[Sync changed configuration]
 ```
 
 29 December 2026 · Local Chromium, Linux x64 Guardian, fresh synthetic rounds on public relays. Start the clock when Bash launches the copied command. Sample the connection label every 100 ms. Count configurations applied in the worker, not relay acknowledgements. No manual confirmation.

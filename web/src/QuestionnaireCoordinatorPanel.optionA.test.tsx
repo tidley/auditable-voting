@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { tryWriteClipboard } from "./clipboard";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19 } from "nostr-tools";
 import { QUESTIONNAIRE_DEFINITION_KIND } from "./questionnaireNostr";
 
@@ -338,7 +339,9 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
 
     expect(idInput.value).toMatch(/^q_\d{6}_\d{6}$/);
     expect(idInput.value).not.toBe(previousId);
-    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLTextAreaElement;
+    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLInputElement;
+    expect(workerNsecInput.value).not.toMatch(/^nsec1/);
+    fireEvent.click(screen.getByText("Reveal"));
     await waitFor(() => {
       expect(workerNsecInput.value).toMatch(/^nsec1/);
       expect(workerNpubInput.value).toMatch(/^npub1/);
@@ -415,7 +418,9 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     );
 
     const workerNpubInput = await screen.findByLabelText("Guardian npub") as HTMLInputElement;
-    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLTextAreaElement;
+    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLInputElement;
+    expect(workerNsecInput.value).not.toMatch(/^nsec1/);
+    fireEvent.click(screen.getByText("Reveal"));
     await waitFor(() => {
       expect(workerNpubInput.value).toMatch(/^npub1/);
       expect(workerNpubInput.value).not.toBe(staleWorkerNpub);
@@ -423,8 +428,11 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     });
 
     expect(screen.getByRole("button", { name: "Copy quick start" })).toBeTruthy();
+    fireEvent.click(screen.getByText("Connection details"));
     expect((screen.getByRole("button", { name: "Confirm configuration" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByText("3. Check connection")).toBeTruthy();
+    expect(screen.getByRole("status", { name: "Guardian connection" })).toBeTruthy();
+    fireEvent.click(screen.getByText("Hide key"));
+    expect(workerNsecInput.value).not.toMatch(/^nsec1/);
   });
 
   it("does not replace the generated setup account with an older proxy heartbeat", async () => {
@@ -582,9 +590,12 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     const coordinatorNsec = nip19.nsecEncode(coordinatorSecret);
     render(<QuestionnaireCoordinatorPanel view='build' buildPage='proxy' coordinatorNpub={coordinatorNpub} coordinatorNsec={coordinatorNsec} />);
 
+    fireEvent.click(screen.getByText("Guardian account"));
     fireEvent.click(screen.getByRole("button", { name: "New account" }));
 
-    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLTextAreaElement;
+    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLInputElement;
+    expect(workerNsecInput.value).not.toMatch(/^nsec1/);
+    fireEvent.click(screen.getByText("Reveal"));
     const workerNpubInput = screen.getByLabelText("Guardian npub") as HTMLInputElement;
     const generatedWorkerNsec = workerNsecInput.value;
     const generatedWorkerNpub = workerNpubInput.value;
@@ -599,7 +610,12 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     cleanup();
     render(<QuestionnaireCoordinatorPanel view='build' buildPage='proxy' coordinatorNpub={coordinatorNpub} coordinatorNsec={coordinatorNsec} />);
 
-    const restoredWorkerNsecInput = await screen.findByLabelText("Private key") as HTMLTextAreaElement;
+    const restoredWorkerNsecInput = await screen.findByLabelText("Private key") as HTMLInputElement;
+    expect(restoredWorkerNsecInput.value).not.toContain(generatedWorkerNsec);
+    fireEvent.click(screen.getByLabelText("Copy private key"));
+    expect(tryWriteClipboard).toHaveBeenCalledWith(generatedWorkerNsec);
+    expect(restoredWorkerNsecInput.value).not.toContain(generatedWorkerNsec);
+    fireEvent.click(screen.getByText("Reveal"));
     await waitFor(() => {
       expect((screen.getByLabelText("Guardian npub") as HTMLInputElement).value).toMatch(/^npub1/);
       expect((screen.getByLabelText("Guardian npub") as HTMLInputElement).value).toBe(generatedWorkerNpub);
@@ -1613,6 +1629,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
 
     fireEvent.change(await screen.findByLabelText("Mode"), { target: { value: "delegated_worker" } });
     fireEvent.change(await screen.findByLabelText("Guardian npub"), { target: { value: workerNpub } });
+    fireEvent.click(screen.getByText("Connection details"));
     fireEvent.click(screen.getByRole("button", { name: "Confirm configuration" }));
 
     await waitFor(() => {
@@ -1710,10 +1727,11 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
 
     fireEvent.change(await screen.findByLabelText("Mode"), { target: { value: "delegated_worker" } });
     fireEvent.change(await screen.findByLabelText("Guardian npub"), { target: { value: workerNpub } });
+    fireEvent.click(screen.getByText("Connection details"));
     fireEvent.click(screen.getByRole("button", { name: "Confirm configuration" }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Audit proxy configured/i)).toBeTruthy();
+      expect(loadStoredWorkerDelegation(publicDefinition.questionnaireId)?.publicationPending).toBe(false);
     });
     expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledWith(expect.objectContaining({
       snapshot: expect.objectContaining({
@@ -1792,6 +1810,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
         knownVoterCount={0}
       />,
     );
+    fireEvent.click(screen.getByText("Connection details"));
     const confirmButton = await screen.findByRole("button", { name: "Confirm configuration" });
 
     let resolveDefinitionFetch!: (events: Array<typeof definitionEvent>) => void;
@@ -1884,6 +1903,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledTimes(attempt);
       expect(publishWorkerDelegationCertificate).toHaveBeenCalledTimes(attempt);
       expect(loadStoredWorkerDelegation(questionnaireId)?.publicationPending).toBe(attempt === 1);
+      if (attempt === 2) expect(screen.queryByText("Confirm configuration")).toBeNull();
     }
     cleanup();
     expect(close).toHaveBeenCalled();
@@ -1996,6 +2016,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     act(() => receive(heartbeat));
     await waitFor(() => expect(connection.textContent).toBe("Active"));
     expect(connection.closest("[data-tone]")?.getAttribute("data-tone")).toBe("active");
+    expect(screen.queryByText("Confirm configuration")).toBeNull();
     act(() => receive({ ...heartbeat, state: "online", heartbeatAt: new Date(Date.now() - 3000).toISOString() }));
     expect(connection.textContent).toBe("Active");
     expect(publishWorkerDelegationCertificate).not.toHaveBeenCalled();
@@ -2021,7 +2042,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledTimes(1);
     expect(publishWorkerDelegationCertificate).not.toHaveBeenCalled();
     expect(publishOptionAWorkerDelegationDm).not.toHaveBeenCalled();
-    expect(screen.getByText(/config unchanged; DM sync skipped/)).toBeTruthy();
+    expect(screen.queryByText(/config unchanged|relay successes|Sending configuration/i)).toBeNull();
 
     const changedState = loadCoordinatorState({ coordinatorNpub, electionId: questionnaireId });
     expect(changedState).not.toBeNull();
@@ -2190,6 +2211,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     );
 
     fireEvent.change(await screen.findByLabelText("Mode"), { target: { value: "delegated_worker" } });
+    fireEvent.click(screen.getByText("Connection details"));
     const confirmButton = await screen.findByRole("button", { name: "Confirm configuration" });
     await waitFor(() => {
       expect(sharedNostrPoolMocks.querySync).toHaveBeenCalled();

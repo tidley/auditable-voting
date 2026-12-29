@@ -1,3 +1,4 @@
+import { useTSafe } from "../i18n/LanguageContext";
 import { useState } from "react";
 import { type LocalisedText, type SupportedLocale } from "../i18n/types";
 import { localisedFieldValue, withLocalisedField } from "../i18n/localisedText";
@@ -9,7 +10,7 @@ import { UiButton, UiTextArea, UiTextField } from "./DesignLayer";
  * The English field is always visible and keeps the caller's original
  * label/placeholder/aria-label so existing tests and screen readers keep
  * working.  French and Tamil fields are revealed behind a "Translations"
- * toggle and are labelled `<base> (French)` / `<base> (Tamil)`.
+ * toggle and are labelled `<base> (${t("languageFrench")})` / `<base> (${t("languageTamil")})`.
  */
 export function LocalisedTextTranslations({
   value,
@@ -38,6 +39,7 @@ export function LocalisedTextTranslations({
   required?: boolean;
   idPrefix?: string;
 }) {
+  const t = useTSafe();
   const [expanded, setExpanded] = useState(false);
   const baseLabel = ariaLabel ?? label ?? placeholder ?? "Text";
 
@@ -92,30 +94,30 @@ export function LocalisedTextTranslations({
           aria-expanded={expanded}
           onPress={() => setExpanded((current) => !current)}
         >
-          {expanded ? "Hide translations" : "Translations"}
+          {expanded ? t("hideTranslations") : t("translations")}
         </UiButton>
         {expanded ? (
           <div className='simple-localised-text-fields'>
             <UiTextField
-              label='French'
+              label={t("languageFrench")}
               inputClassName={inputClassName}
               inputProps={{
                 id: idPrefix ? `${idPrefix}-fr` : undefined,
-                "aria-label": `${baseLabel} (French)`,
+                "aria-label": `${baseLabel} (${t("languageFrench")})`,
                 value: frValue,
-                placeholder: `${placeholder ?? baseLabel} (French)`,
+                placeholder: `${placeholder ?? baseLabel} (${t("languageFrench")})`,
                 onChange: (event) => setLocaleValue("fr", event.target.value),
               }}
               isDisabled={disabled}
             />
             <UiTextField
-              label='Tamil'
+              label={t("languageTamil")}
               inputClassName={inputClassName}
               inputProps={{
                 id: idPrefix ? `${idPrefix}-ta` : undefined,
-                "aria-label": `${baseLabel} (Tamil)`,
+                "aria-label": `${baseLabel} (${t("languageTamil")})`,
                 value: taValue,
-                placeholder: `${placeholder ?? baseLabel} (Tamil)`,
+                placeholder: `${placeholder ?? baseLabel} (${t("languageTamil")})`,
                 onChange: (event) => setLocaleValue("ta", event.target.value),
               }}
               isDisabled={disabled}

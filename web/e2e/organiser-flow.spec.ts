@@ -5,6 +5,13 @@ for (const theme of ['light', 'dark'] as const) {
     await page.routeWebSocket(/.*/, socket => socket.close());
     await page.addInitScript(theme => localStorage.setItem('av-theme', theme), theme);
     await page.goto('/dashboard.html?role=coordinator');
+    const language = page.locator('.simple-coordinator-sidebar .av-language-switcher');
+    await language.selectOption('fr');
+    await expect(page.getByLabel('Titre', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Gardien', exact: true })).toBeVisible();
+    await language.selectOption('ta');
+    await expect(page.getByText('கேள்வித்தாள் அமைப்புகள்', { exact: true })).toBeVisible();
+    await language.selectOption('en');
     await expect(page.getByLabel('Title', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Description', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Description', { exact: true })).toHaveAttribute('required', '');
@@ -25,7 +32,18 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByLabel('Enable close timer', { exact: true })).toBeChecked();
     await page.getByRole('button', { name: 'Next: Guardian', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Back: Prepare', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '1. Guardian account', exact: true })).toBeVisible();
+    await expect(page.locator('.simple-coordinator-sidebar .av-language-switcher')).toBeVisible();
+    await expect(page.locator('.guardian-dot')).toHaveAttribute('data-tone', 'idle');
+    await expect(page.getByLabel('Private key', { exact: true })).toBeHidden();
+    const account = page.getByText('Guardian account', { exact: true });
+    await account.click();
+    const key = page.getByLabel('Private key', { exact: true });
+    await expect(key).toHaveValue('');
+    await page.getByRole('button', { name: 'Reveal', exact: true }).click();
+    await expect(key).not.toHaveValue('');
+    await account.click();
+    await expect(key).toHaveValue('');
+    await account.click();
     await expect(page.getByLabel('Guardian npub', { exact: true })).toBeVisible();
     // Opening the Guardian step must not silently switch a Browser-only round
     // to delegated mode.

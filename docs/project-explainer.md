@@ -37,7 +37,7 @@ Observers can independently recompute the result from public data.
 
 The organiser follows **Prepare → Guardian → Voters → Results**. Guardian is the setup name for the delegated audit-proxy worker; proxy voting is unchanged. Back/Next buttons only navigate; publishing and invitations remain explicit actions. Title, description and questions stay visible. A non-blank description is required to go live. Questionnaire ID is inside **Questionnaire settings**. Settings, Guardian diagnostics and invitation methods expand on demand. Voter management and results are separate views. Paper-ballot forms keep the save/print and duplicate-batch warnings visible.
 
-After Go Live, select Copy quick start. Run the private command on the Guardian. Keep the tab open. Check the connection panel. At Configuration sent, add voters. Green means Active for this round. For paper codes, use Guardian 0.1.53 or later, or select Browser only.
+After Go Live, select Copy quick start. Run the command on a trusted computer. It contains a private key. Leave Guardian running and keep the tab open for automatic setup. Blue means Configuration sent: add voters. Green means Active for this round. Open Guardian account to copy the key without revealing it. For paper codes, use Guardian 0.1.53 or later, or select Browser only.
 
 1. An organiser admits a voter or confirms that a voter is eligible.
 2. The voter requests fresh blind ballot credentials for this questionnaire. Current questionnaires use one internal response group, or two credentials for that group when the voter is marked as a proxy voter; large bundles can be compressed before encryption, while small bundles stay plain JSON.

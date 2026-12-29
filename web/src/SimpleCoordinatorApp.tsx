@@ -64,10 +64,13 @@ import DeliveryPanel from "./otpDelivery/DeliveryPanel";
 import type { IssuerStatus } from "./otpDelivery/issuerStatus";
 import { UiButton, UiDataTable, UiIcon, UiSelect, UiSwitch, UiTextField, type UiIconName } from "./ui/DesignLayer";
 import { useLocaleSafe, useTSafe } from "./i18n/LanguageContext";
+import { LanguageSwitcher } from "./i18n/LanguageSwitcher";
 import { t, type UiStringKey } from "./i18n/uiStrings";
 import { type SupportedLocale } from "./i18n/types";
 import QuestionnaireCoordinatorPanel, {
   QUESTIONNAIRE_ID_RESET_EVENT,
+  guardianSignal,
+  useGuardianInbox,
   readStoredQuestionnaireRelayInput,
   resetStoredQuestionnaireDraftId,
   storeBrowserOnlyIssuer,
@@ -1688,7 +1691,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
   const [primaryPublishActionSignal, setPrimaryPublishActionSignal] = useState(0);
   const [proxySetupSignal, setProxySetupSignal] = useState(0);
   const [editPublished, setEditPublished] = useState(false);
-  const [proxySeenActive, setProxySeenActive] = useState(false);
+  const [setupSignal, setSetupSignal] = useState<Pick<ReturnType<typeof guardianSignal>, "delegationStatusLabel" | "connectionTone"> | null>(null);
   const [activeReadinessItemId, setActiveReadinessItemId] = useState<QuestionnaireReadinessItem["id"] | null>("basics");
   const [pendingParticipantSettingsByNpub, setPendingParticipantSettingsByNpub] = useState<Record<string, PendingParticipantSettings>>({});
   const [queuedParticipantApprovalByNpub, setQueuedParticipantApprovalByNpub] = useState<Record<string, true>>({});
@@ -1848,11 +1851,15 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
   const handlePublishedDefinitionChange = useCallback((published: boolean) => {
     setEditPublished(published);
   }, []);
-  const handleWorkerActiveChange = useCallback((active: boolean) => {
-    if (active) {
-      setProxySeenActive(true);
-    }
-  }, []);
+  const [guardianRelays, setGuardianRelays] = useState("");
+  const guardianInbox = useGuardianInbox(activeCoordinatorNpub, signerNpub ? "" : keypair?.nsec ?? "",
+    activeTab === "proxy" || !!selectedActiveWorkerDelegation, guardianRelays);
+  const activeGuardian = selectedActiveWorkerDelegation?.electionId === optionAElectionId ? selectedActiveWorkerDelegation : null;
+  const sidebarSignal = activeTab === "proxy" && setupSignal ? setupSignal : guardianSignal({
+    coordinatorNpub: activeCoordinatorNpub, questionnaireId: optionAElectionId,
+    delegatedWorkerNpub: activeGuardian?.workerNpub ?? "", activeWorkerDelegation: activeGuardian,
+    workerStatusNow: nowMs, selectedWorkerStatus: guardianInbox.availableWorkerStatuses.find((s) => s.workerNpub === activeGuardian?.workerNpub),
+  });
   const handleSwitchToBrowserOnly = useCallback(async () => {
     const electionId = optionAElectionId.trim();
     if (!electionId) {
@@ -1913,7 +1920,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
   }, [optionAElectionId]);
   useEffect(() => {
     setEditPublished(false);
-    setProxySeenActive(false);
+    setSetupSignal(null);
     setIssuerStatus(null);
   }, [optionAElectionId]);
   useEffect(() => {
@@ -2330,18 +2337,18 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
     const currentOnlyCount = admittedVoterDisplayRows
       .filter((row) => !row.admittedEntry && !row.pendingAuthorization && row.currentQuestionnaireEntry)
       .length;
-    const parts = [`${admittedVoterEntries.length} invited`];
+    const parts = [`${admittedVoterEntries.length} ${t("invited")}`];
     if (optionAPendingAuthorizations.length > 0) {
-      parts.push(`${optionAPendingAuthorizations.length} pending`);
+      parts.push(`${optionAPendingAuthorizations.length} ${t("pending")}`);
     }
     if (currentOnlyCount > 0) {
-      parts.push(`${currentOnlyCount} active`);
+      parts.push(`${currentOnlyCount} ${t("activeCount")}`);
     }
     if (participantReceivedVoteCount > 0) {
-      parts.push(`${participantReceivedVoteCount} vote${participantReceivedVoteCount === 1 ? "" : "s"}`);
+      parts.push(`${participantReceivedVoteCount} ${t(participantReceivedVoteCount === 1 ? "vote" : "votes")}`);
     }
     return parts.join(" · ");
-  }, [admittedVoterDisplayRows, admittedVoterEntries.length, optionAPendingAuthorizations.length, participantReceivedVoteCount]);
+  }, [admittedVoterDisplayRows, admittedVoterEntries.length, optionAPendingAuthorizations.length, participantReceivedVoteCount, t]);
   const optionAHasInviteQueue = optionAPendingAuthorizations.length > 0;
   const optionABlindSigningPublicKey = optionACoordinatorRuntime?.getSnapshot()?.election.blindSigningPublicKey ?? null;
   const optionAAcceptedResponses = useMemo(() => {
@@ -9021,13 +9028,13 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 
   return (
     <main className={`simple-voter-shell simple-coordinator-shell${sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}>
-      <aside className='simple-coordinator-sidebar' aria-label='Organiser navigation'>
+      <aside className='simple-coordinator-sidebar' aria-label={t("organiserMenu")}>
         <div className='simple-coordinator-sidebar-top'>
           <UiButton
             icon={sidebarCollapsed ? "chevronRight" : "chevronLeft"}
             iconOnly
             className='simple-coordinator-sidebar-collapse'
-            aria-label={sidebarCollapsed ? "Expand organiser menu" : "Collapse organiser menu"}
+            aria-label={sidebarCollapsed ? t("expandOrganiser") : t("collapseOrganiser")}
             aria-pressed={sidebarCollapsed}
             onPress={() => setSidebarCollapsed((current) => !current)}
           />
@@ -9042,28 +9049,35 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
                   }
                 }}
               >
-                New identity
+                {t("newIdentityLabel")}
               </UiButton>
             )}
           </div>
         </div>
-        <nav className='simple-coordinator-sidebar-readiness simple-coordinator-sidebar-tabs' aria-label='Questionnaire navigation'>
-          <UiButton icon={false} aria-current={activeTab === 'configure' ? 'step' : undefined} className={`simple-coordinator-nav-button${activeTab === 'configure' ? ' is-active' : ''}${editPublished ? ' is-confirmed' : ''}`} onPress={() => selectTab('configure')}><span className='simple-organiser-step-number' aria-hidden='true'>1</span>Prepare</UiButton>
-          <UiButton icon={false} aria-current={activeTab === 'proxy' ? 'step' : undefined} className={`simple-coordinator-nav-button${activeTab === 'proxy' ? ' is-active' : ''}${proxySeenActive ? ' is-confirmed' : ''}`} onPress={() => {
-            selectTab('proxy');
-          }}><span className='simple-organiser-step-number' aria-hidden='true'>2</span>Guardian</UiButton>
+        <nav className='simple-coordinator-sidebar-readiness simple-coordinator-sidebar-tabs' aria-label={t("questionnaireNav")}>
+          <UiButton icon={false} aria-current={activeTab === 'configure' ? 'step' : undefined} className={`simple-coordinator-nav-button${activeTab === 'configure' ? ' is-active' : ''}${editPublished ? ' is-confirmed' : ''}`} onPress={() => selectTab('configure')}><span className='simple-organiser-step-number' aria-hidden='true'>1</span>{t("prepare")}</UiButton>
+          <UiButton icon={false} aria-current={activeTab === 'proxy' ? 'step' : undefined}
+            aria-label={t("guardian")} aria-describedby='guardian-sidebar-status'
+            title={`${t("guardian")} · ${t(sidebarSignal.delegationStatusLabel)}`}
+            className={`simple-coordinator-nav-button${activeTab === 'proxy' ? ' is-active' : ''}`}
+            onPress={() => selectTab('proxy')}>
+            <span className='simple-organiser-step-number' aria-hidden='true'>2</span>{t("guardian")}
+            <span className='guardian-dot' data-tone={sidebarSignal.connectionTone} aria-hidden='true' />
+          </UiButton>
+          <span id='guardian-sidebar-status' hidden>{t(sidebarSignal.delegationStatusLabel)}</span>
           <UiButton icon={false} aria-current={activeTab === 'participants' && participantNavSection === 'voters' ? 'step' : undefined} className={`simple-coordinator-nav-button${activeTab === 'participants' && participantNavSection === 'voters' ? ' is-active' : ''}`} onPress={() => {
             setParticipantNavSection('voters');
             selectTab('participants');
             scheduleAfterNextPaint(() => document.getElementById('coordinator-invite-voters-section')?.scrollIntoView({ block: 'start' }));
-          }}><span className='simple-organiser-step-number' aria-hidden='true'>3</span>Voters</UiButton>
+          }}><span className='simple-organiser-step-number' aria-hidden='true'>3</span>{t("readinessVoters")}</UiButton>
           <UiButton id='coordinator-results-nav' icon={false} aria-current={activeTab === 'participants' && participantNavSection === 'results' ? 'step' : undefined} className={`simple-coordinator-nav-button${activeTab === 'participants' && participantNavSection === 'results' ? ' is-active' : ''}`} onPress={() => {
             setParticipantNavSection('results');
             selectTab('participants');
-          }}><span className='simple-organiser-step-number' aria-hidden='true'>4</span>Results</UiButton>
-          <UiButton icon='message' aria-label={hasUnreadMessages ? "Messages, new message" : "Messages"} className={`simple-coordinator-nav-button${activeTab === 'messages' ? ' is-active' : ''}${hasUnreadMessages ? ' has-unread-message' : ''}`} onPress={() => selectTab('messages')}>Messages</UiButton>
-          <UiButton icon='settings' className={`simple-coordinator-nav-button${activeTab === 'settings' ? ' is-active' : ''}`} onPress={() => selectTab('settings')}>Settings</UiButton>
+          }}><span className='simple-organiser-step-number' aria-hidden='true'>4</span>{t("results")}</UiButton>
+          <UiButton icon='message' aria-label={hasUnreadMessages ? t("messageNew") : t("tabMessages")} className={`simple-coordinator-nav-button${activeTab === 'messages' ? ' is-active' : ''}${hasUnreadMessages ? ' has-unread-message' : ''}`} onPress={() => selectTab('messages')}>{t("tabMessages")}</UiButton>
+          <UiButton icon='settings' className={`simple-coordinator-nav-button${activeTab === 'settings' ? ' is-active' : ''}`} onPress={() => selectTab('settings')}>{t("tabSettings")}</UiButton>
         </nav>
+        {!sidebarCollapsed ? <div className='simple-shell-controls'><LanguageSwitcher /></div> : null}
       </aside>
       {!sidebarCollapsed ? (
         <button
@@ -9081,7 +9095,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
           <section
             className='simple-voter-tab-panel'
             role='tabpanel'
-            aria-label='Setup'
+            aria-label={t("questionSetup")}
           >
             <QuestionnaireCoordinatorPanel
               key={`${activeCoordinatorNpub}:configure`}
@@ -9103,7 +9117,8 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
               onConfigureWorker={openQuestionnaireProxy}
               onWorkerDelegationChange={handleWorkerDelegationChange}
               onPublishedDefinitionChange={handlePublishedDefinitionChange}
-              onWorkerActiveChange={handleWorkerActiveChange}
+              guardianInbox={guardianInbox}
+              onGuardianRelaysChange={setGuardianRelays}
               initialQuestionnaireId={optionAElectionId}
               setupFocusTarget={setupFocusRequest.target}
               setupFocusSignal={setupFocusRequest.signal}
@@ -9123,7 +9138,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
           <section
             className='simple-voter-tab-panel'
             role='tabpanel'
-            aria-label='Guardian'
+            aria-label={t("guardian")}
           >
             <QuestionnaireCoordinatorPanel
               key={`${activeCoordinatorNpub}:proxy`}
@@ -9138,6 +9153,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
                 : undefined}
               view='build'
               buildPage='proxy'
+              onGuardianSignal={setSetupSignal}
               onAddSession={startNewRound}
               canAddSession={canStartNewRound}
               questionnaireRelaysInput={questionnaireRelaysInput}
@@ -9146,7 +9162,8 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
               onConfigureWorker={openQuestionnaireProxy}
               onWorkerDelegationChange={handleWorkerDelegationChange}
               onPublishedDefinitionChange={handlePublishedDefinitionChange}
-              onWorkerActiveChange={handleWorkerActiveChange}
+              guardianInbox={guardianInbox}
+              onGuardianRelaysChange={setGuardianRelays}
               initialQuestionnaireId={optionAElectionId}
               proxySetupSignal={proxySetupSignal}
               newRoundMode={newRoundMode}
@@ -9166,7 +9183,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
           <section
             className='simple-voter-tab-panel'
             role='tabpanel'
-            aria-label={participantNavSection === 'voters' ? 'Voters' : 'Results'}
+            aria-label={participantNavSection === 'voters' ? t('readinessVoters') : t('results')}
           >
             <QuestionnaireCoordinatorPanel
               key={`${activeCoordinatorNpub}:participants:${issuerResetNonce}`}
@@ -9187,7 +9204,8 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
               questionnaireRelaysInput={questionnaireRelaysInput}
               onWorkerDelegationChange={handleWorkerDelegationChange}
               onPublishedDefinitionChange={handlePublishedDefinitionChange}
-              onWorkerActiveChange={handleWorkerActiveChange}
+              guardianInbox={guardianInbox}
+              onGuardianRelaysChange={setGuardianRelays}
               onIssuerStatusChange={setIssuerStatus}
               onResponseDetailsChange={handleCoordinatorResponseDetailsChange}
               onOpenObserver={onOpenObserver}
@@ -9198,7 +9216,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
             <div hidden={participantNavSection !== 'voters'}>
             <div id='coordinator-invite-voters-section' className='simple-session-invites'>
               <SimpleCollapsibleSection
-                title='Voters'
+                title={t("readinessVoters")}
                 hideToggle
                 headerAction={(
                   <div className='simple-invite-share-heading simple-admitted-voters-heading'>
@@ -9214,16 +9232,16 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
                         (field as HTMLInputElement | null)?.focus();
                       }}
                     >
-                      Add voters
+                      {t("addVoters")}
                     </UiButton>
                   </div>
                 )}
               >
-                <div className='simple-invite-share-panel simple-admitted-voters-panel' aria-label='Voters'>
-	                  <div className='simple-participants-subsection' aria-label='Participants'>
+                <div className='simple-invite-share-panel simple-admitted-voters-panel' aria-label={t("readinessVoters")}>
+	                  <div className='simple-participants-subsection' aria-label={t("participants")}>
                     <div className='simple-participants-header'>
                       <div className='simple-invite-share-copy'>
-                        <h3 className='simple-voter-question'>Participants</h3>
+                        <h3 className='simple-voter-question'>{t("participants")}</h3>
                       </div>
                   </div>
                   <UiTextField
@@ -9232,32 +9250,32 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
                       id: 'coordinator-participant-search',
                       value: participantSearchQuery,
                       onChange: (event) => setParticipantSearchQuery(event.target.value),
-                      'aria-label': 'Search participants',
-                              placeholder: 'Search participants',
+                      'aria-label': t("searchParticipants"),
+                              placeholder: t("searchParticipants"),
                     }}
                   />
                   {participantRosterTotalCount === 0 ? (
                     <p className='simple-voter-empty'>
-                      New rounds start with an empty voter list. Use Add voters or Import contacts for this round.
+                      {t("newVotersHint")}
                     </p>
                   ) : participantRosterVisibleCount === 0 ? (
                     <p className='simple-voter-empty'>
-                      No participants match the current filter.
+                      {t("noParticipants")}
                     </p>
                   ) : (
                     <UiDataTable
                       table={participantTable}
-                      ariaLabel='Participants'
+                      ariaLabel={t("participants")}
                       getRowClassName={(row) => row.privateInviteEntry ? "simple-admitted-private-invite-row" : undefined}
                     />
 	                  )}
 	                </div>
-	                  <div className='simple-invite-share-panel simple-invite-share-panel-combined' aria-label='Invite voters'>
+	                  <div className='simple-invite-share-panel simple-invite-share-panel-combined' aria-label={t("inviteVoters")}>
 	                    <div className='simple-invite-share-heading simple-admitted-voters-heading'>
 	                      <div className='simple-invite-share-copy'>
 	                        <h3 className='simple-voter-question simple-invite-section-title'>
 	                          <UiIcon name='invite' />
-	                          <span>Invite voters</span>
+	                          <span>{t("inviteVoters")}</span>
 	                        </h3>
 	                      </div>
 	                      <UiButton
@@ -9266,7 +9284,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                        onPress={() => void importKnownVotersFromContacts()}
 	                        isDisabled={knownVoterContactsLoading || !activeCoordinatorNpub}
 	                      >
-	                        <span>{knownVoterContactsLoading ? 'Importing...' : 'Import contacts'}</span>
+	                        <span>{knownVoterContactsLoading ? t('importing') : t('importContacts')}</span>
 	                      </UiButton>
 	                    </div>
 	                    <div className='simple-voter-add-row simple-voter-add-row-with-scan simple-admitted-voters-add-row'>
@@ -9274,7 +9292,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                        inputClassName='simple-voter-input simple-voter-input-inline'
 	                        inputProps={{
 	                          id: 'coordinator-add-voter-npub',
-	                          'aria-label': 'Voter npub',
+	                          'aria-label': t("voterNpub"),
 	                          value: admittedVoterDraftNpub,
 	                          placeholder: 'npub1... or nostr:nprofile1...',
 	                          onChange: (event) => setAdmittedVoterDraftNpub(event.target.value),
@@ -9292,13 +9310,13 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                        isDisabled={!admittedVoterDraftNpub.trim() || !activeCoordinatorNpub.trim()}
 	                        onPress={() => void inviteDraftVoter()}
 	                      >
-	                        <span>Invite</span>
+	                        <span>{t("invite")}</span>
 	                      </UiButton>
 	                    </div>
 	                    {importedKnownVoterContacts.length > 0 ? (
 	                      <div className='simple-voter-field-stack simple-imported-contact-panel'>
 	                        <label className='simple-voter-label' htmlFor='known-voter-contact-search'>
-	                          Imported contacts
+	                          {t("importedContacts")}
 	                        </label>
 	                        <UiTextField
 	                          inputClassName='simple-voter-input'
@@ -9307,7 +9325,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                            'aria-label': 'Search imported contacts',
 	                            value: knownVoterContactSearch,
 	                            onChange: (event) => setKnownVoterContactSearch(event.target.value),
-	                            placeholder: 'Search by name, NIP-05, or npub',
+	                            placeholder: t("searchNpub"),
 	                          }}
 	                        />
 	                        <div className='simple-voter-action-row simple-voter-action-row-inline'>
@@ -9344,7 +9362,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                              </label>
 	                            );
 	                          }) : (
-	                            <p className='simple-voter-note'>No contacts match your filter.</p>
+	                            <p className='simple-voter-note'>{t("noContacts")}</p>
 	                          )}
 	                        </div>
 	                        <div className='simple-voter-action-row simple-voter-action-row-inline'>
@@ -9354,7 +9372,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                            onPress={() => void addSelectedImportedContactsToWhitelist()}
 	                            isDisabled={selectedImportedKnownVoterNpubs.length === 0}
 	                          >
-	                            <span>Invite selected voters</span>
+	                            <span>{t("inviteSelected")}</span>
 	                          </UiButton>
 	                        </div>
 	                      </div>
@@ -9362,7 +9380,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                    {knownVoterInviteStatus ? <p className='simple-voter-note'>{knownVoterInviteStatus}</p> : null}
 	                    {admittedVoterStatus ? <p className='simple-voter-note'>{admittedVoterStatus}</p> : null}
                       <details className='simple-organiser-disclosure'>
-                        <summary>Paper ballots</summary>
+                        <summary>{t("paperBallots")}</summary>
                         <PaperBallotCoordinatorPanel key={optionAElectionId} voterUrl={publicQuestionnaireInviteUrl} electionId={optionAElectionId} definition={readCachedQuestionnaireDefinition(optionAElectionId)} runtime={optionACoordinatorRuntime} onAdmissionsChanged={() => setKnownVoterInviteRefreshNonce((value) => value + 1)} />
                       </details>
 	                    {optionAElectionId ? (
@@ -9372,7 +9390,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                          <div className='simple-invite-share-copy'>
 	                            <h3 className='simple-voter-question simple-invite-section-title'>
 	                              <UiIcon name='share' />
-	                              <span>General invite</span>
+	                              <span>{t("generalInvite")}</span>
 	                            </h3>
 	                          </div>
 	                          <div className='simple-general-invite-controls'>
@@ -9382,26 +9400,26 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
                               className='simple-voter-secondary'
                               data-demo-action='general-invite'
 	                              aria-label={isCopyLabelActive("public-questionnaire-invite") ? "Copied general invite link" : "Copy general invite link"}
-	                              title={isCopyLabelActive("public-questionnaire-invite") ? "Copied" : "Copy general invite link"}
+	                              title={isCopyLabelActive("public-questionnaire-invite") ? t("actionCopied") : t("copyGeneral")}
 	                              onPress={() => void copyPublicQuestionnaireInviteLink()}
 	                              isDisabled={!publicQuestionnaireInviteUrl}
 	                            />
 	                            <InviteQrButton
 	                              value={publicQuestionnaireInviteUrl}
 	                              label='general invite link'
-	                              title='General invite link'
+	                              title={t("generalLink")}
 	                              onExpand={setExpandedInviteQr}
 	                            />
 	                          </div>
 	                        </div>
 	                      </div>
                       <details className='simple-organiser-disclosure'>
-                        <summary>Private invites</summary>
-                      <section id='demo-private-invite' className='simple-private-invite-section' aria-label='Private invites'>
+                        <summary>{t("privateInvites")}</summary>
+                      <section id='demo-private-invite' className='simple-private-invite-section' aria-label={t("privateInvites")}>
 	                        <div className='simple-private-invite-section-heading'>
 	                          <h3 className='simple-voter-question simple-invite-section-title'>
 	                            <UiIcon name='key' />
-	                            <span>Private invites</span>
+	                            <span>{t("privateInvites")}</span>
 	                          </h3>
 	                          <UiSelect
 	                            selectClassName='simple-voter-input'
@@ -9414,7 +9432,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                            ))}
 	                          </UiSelect>
 	                          <label className='simple-private-invite-capacity'>
-	                            <span>Maximum voters</span>
+	                            <span>{t("maximumVoters")}</span>
 	                            <input
 	                              className='simple-voter-input'
 	                              aria-label='Maximum voters for new private invite'
@@ -9433,7 +9451,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                            onPress={() => void createPrivateInviteCodeLink({ ballotGroup: privateInviteDraftBallotGroup, maxRedemptions: Math.max(1, Math.min(10000, Number.parseInt(privateInviteDraftCapacity, 10) || 1)) })}
 	                            isDisabled={!publicQuestionnaireInviteUrl || !optionACoordinatorRuntime || privateInviteCreateInFlight}
 	                          >
-	                            <span>{privateInviteCreateInFlight ? "Creating private link..." : privateInviteCreateCopied ? "Copied" : "Create private invite link"}</span>
+	                            <span>{privateInviteCreateInFlight ? t("creatingPrivate") : privateInviteCreateCopied ? t("actionCopied") : t("createPrivate")}</span>
 	                          </UiButton>
 	                          <UiButton
 	                            icon={privateInviteCreateInFlight ? "spinner" : privateInviteCreateCopied ? "check" : "key"}
@@ -9441,7 +9459,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                            onPress={() => void createPrivateInviteCodeLink({ credentialsPerVoter: 2, ballotGroup: privateInviteDraftBallotGroup, maxRedemptions: Math.max(1, Math.min(10000, Number.parseInt(privateInviteDraftCapacity, 10) || 1)) })}
 	                            isDisabled={!publicQuestionnaireInviteUrl || !optionACoordinatorRuntime || privateInviteCreateInFlight}
 	                          >
-	                            <span>{privateInviteCreateInFlight ? "Creating private link..." : privateInviteCreateCopied ? "Copied" : "Create proxy invite link"}</span>
+	                            <span>{privateInviteCreateInFlight ? t("creatingPrivate") : privateInviteCreateCopied ? t("actionCopied") : t("createProxy")}</span>
 	                          </UiButton>
 	                        </div>
                       </section>
@@ -9453,7 +9471,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	              </SimpleCollapsibleSection>
             </div>
             <details className='simple-organiser-disclosure simple-organiser-preview-tools'>
-              <summary>Resident email admission</summary>
+              <summary>{t("residentEmail")}</summary>
               <DeliveryPanel
                 key={optionAElectionId}
                 electionId={optionAElectionId}
@@ -9474,7 +9492,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
           <section
             className='simple-voter-tab-panel'
             role='tabpanel'
-            aria-label='Messages'
+            aria-label={t("tabMessages")}
           >
             <SimpleMessagesPanel
               role='coordinator'
@@ -9488,12 +9506,12 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
           <section
             className='simple-voter-tab-panel'
             role='tabpanel'
-            aria-label='Settings'
+            aria-label={t("tabSettings")}
           >
             <SimpleIdentityPanel
               npub={activeCoordinatorNpub}
               nsec={signerNpub ? '' : (keypair?.nsec ?? '')}
-              title='Identity'
+              title={t("identityLabel")}
               onRestoreNsec={restoreIdentity}
               onLogin={() => void loginWithSigner()}
               restoreMessage={identityStatus}
@@ -9514,14 +9532,14 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
               className='simple-settings-card'
               aria-label='Relay hint settings'
             >
-              <h3 className='simple-voter-question'>Relay hints</h3>
+              <h3 className='simple-voter-question'>{t("relayHints")}</h3>
               <label className='simple-settings-toggle'>
                 <input
                   type='checkbox'
                   checked={nip65Enabled}
                   onChange={(event) => setNip65Enabled(event.target.checked)}
                 />
-                <span>Use relay hints</span>
+                <span>{t("useHints")}</span>
               </label>
             </section>
             <div id='coordinator-relays-settings'>
@@ -9534,17 +9552,17 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
           </section>
         ) : null}
         {activeTab === 'configure' || activeTab === 'proxy' || activeTab === 'participants' ? (
-          <nav className='simple-organiser-next' aria-label='Next organiser step'>
+          <nav className='simple-organiser-next' aria-label={t("nextStep")}>
             {activeTab !== 'configure' ? <UiButton icon='chevronLeft' className='simple-voter-secondary' onPress={() => {
               if (activeTab === 'proxy') selectTab('configure');
               else if (participantNavSection === 'voters') selectTab('proxy');
               else setParticipantNavSection('voters');
-            }}>Back: {activeTab === 'proxy' ? 'Prepare' : participantNavSection === 'voters' ? 'Guardian' : 'Voters'}</UiButton> : null}
+            }}>{t('actionBack')}: {activeTab === 'proxy' ? t('prepare') : participantNavSection === 'voters' ? t('guardian') : t('readinessVoters')}</UiButton> : null}
             {activeTab !== 'participants' || participantNavSection === 'voters' ? <UiButton icon='chevronRight' className='simple-voter-secondary' onPress={() => {
               if (activeTab === 'configure') { selectTab('proxy'); }
               else if (activeTab === 'proxy') { setParticipantNavSection('voters'); selectTab('participants'); }
               else setParticipantNavSection('results');
-            }}>Next: {activeTab === 'configure' ? 'Guardian' : activeTab === 'proxy' ? 'Voters' : 'Results'}</UiButton> : null}
+            }}>{activeTab === 'proxy' && sidebarSignal.connectionTone === 'sent' ? t('addVoters') : `${t('actionNext')}: ${activeTab === 'configure' ? t('guardian') : activeTab === 'proxy' ? t('readinessVoters') : t('results')}`}</UiButton> : null}
           </nav>
         ) : null}
         <InviteQrOverlay preview={expandedInviteQr} onClose={closeExpandedInviteQr} />
