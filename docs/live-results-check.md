@@ -2,6 +2,23 @@
 
 27 December 2026 · baseline `08bff74` · local Chromium, organiser in Browser only mode, independent public auditor. Diagnostic Vite build using existing WASM packages, not a clean release build. No real voters, email deliveries or live elections.
 
+## Guardian quick start
+
+```mermaid
+flowchart LR
+  A[Copy quick start] --> B[Run on Guardian] --> C[Signed online heartbeat]
+  C --> D[Send delegation and round config] --> E[Publish certificate]
+  E --> H[Configuration sent] --> I[Add voters]
+  I --> F[Matching active heartbeat] --> G[Active]
+```
+
+29 December 2026 · Local Chromium, Linux x64 Guardian, fresh synthetic rounds on public relays. Start the clock when Bash launches the copied command. Sample the connection label every 100 ms. Count configurations applied in the worker, not relay acknowledgements. No manual confirmation.
+
+- Before (`b67794b`), a Browser only round sent no delegation in 37 s. With live detection, the downloaded Guardian (release `v0.1.165`, worker 0.1.52) applied the configuration once at 2,650 ms. The organiser showed **Configuration sent** at 4,495 ms. That release ignores paper admissions.
+- With the local 0.1.53 binary (no download), two runs applied the initial configuration once at 1,673 and 1,739 ms. **Configuration sent** appeared at 3,473 and 3,517 ms. After generating one paper entry, **Active** appeared after 1,396 and 1,930 ms respectively.
+- In the second run, a separate voter opened the decoded A4 QR link. Code to answers: 1,175 ms. Submit to receipt: 122 ms. Both live views showed one Yes after 830 ms (40 ms sampling). Some relay copies were rejected: 38 of 67 organiser writes and 11 of 25 voter writes. The organiser sent 483 subscription requests across setup and navigation, not a steady-state rate. These observations do not establish capacity or guaranteed latency.
+- NGit web `2240d0897b63a070ea8308afbf7d1617b762a5b37016f13e02ffb16922e5d795`: TypeScript, Vite with existing WASM, 277 tests passed. Worker `67f4ed3e293e4f81ba319ed9f440fdfe93d4e68cfba906d1ec5a14d0a23f6d06`: 109 passed, 3 ignored. No release published.
+
 ## Credential delivery · 29 December 2026
 
 ```mermaid

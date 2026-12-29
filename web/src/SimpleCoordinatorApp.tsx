@@ -173,7 +173,7 @@ import {
   type WorkerElectionConfigSnapshot,
 } from "./questionnaireOptionABlindDm";
 import { fetchLatestQuestionnaireDefinitionByCoordinator, fetchQuestionnaireActiveWorkerDelegationForCapability } from "./questionnaireTransport";
-import { createWorkerDelegationRevocation, loadStoredWorkerDelegation, nextWorkerElectionConfigVersion, publishWorkerDelegationRevocation, selectWorkerDelegationForConfig, upsertStoredWorkerDelegation, type WorkerDelegationCertificate, type WorkerDelegationRevocation } from "./questionnaireWorkerDelegation";
+import { createWorkerDelegationRevocation, loadStoredWorkerDelegation, nextWorkerElectionConfigVersion, publishWorkerDelegationRevocation, selectWorkerDelegationForConfig, upsertStoredWorkerDelegation, workerElectionConfigSyncKey, type WorkerDelegationCertificate, type WorkerDelegationRevocation } from "./questionnaireWorkerDelegation";
 import { tryWriteClipboard } from "./clipboard";
 import {
   QUESTIONNAIRE_FLOW_MODE_PUBLIC_SUBMISSION_V1,
@@ -5892,7 +5892,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
     return {
       delegation,
       workerNpub: delegation.workerNpub,
-      relays: delegation.controlRelays,
+      relays: delegation.dmRelays?.length ? delegation.dmRelays : delegation.controlRelays,
       snapshot: {
         type: "worker_election_config",
         schemaVersion: 1,
@@ -6023,6 +6023,13 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
         config.snapshot.definition = publishedDefinition.definition;
       }
     }
+    // The Guardian panel may already have delivered this exact snapshot during setup.
+    const syncKey = workerElectionConfigSyncKey(config.snapshot);
+    const stored = loadStoredWorkerDelegation(config.snapshot.electionId);
+    if (!options?.force && stored?.lastConfigSyncKey === syncKey) {
+      lastWorkerConfigSyncSkipReasonRef.current = null;
+      return true;
+    }
     // The final coalesced snapshot gets a version immediately before it is sent.
     const configVersion = nextWorkerElectionConfigVersion({
       electionId: config.snapshot.electionId,
@@ -6075,6 +6082,10 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
       });
     }
     const synced = result.successes > 0;
+    const latest = loadStoredWorkerDelegation(config.snapshot.electionId);
+    if (synced && latest?.activeDelegation?.delegationId === config.snapshot.delegationId && latest.lastConfigVersion === configVersion) {
+      upsertStoredWorkerDelegation({ ...latest, lastConfigSyncKey: syncKey, lastUpdatedAt: new Date().toISOString() });
+    }
     lastWorkerConfigSyncSkipReasonRef.current = synced ? null : "publication_failed";
     return synced;
   }

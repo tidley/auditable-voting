@@ -6,6 +6,7 @@ export interface IssuerStatus {
   heartbeatAt?: string | null;
   delegationId?: string | null;
   summaryIssuerNpub?: string | null;
+  roundConfirmed?: boolean;
 }
 
 export type IssuerReadinessLevel = "green" | "amber" | "red";
@@ -69,6 +70,13 @@ export function deriveIssuerReadiness(status: IssuerStatus | null | undefined, n
       level: "red",
       title: "Guardian heartbeat is stale",
       detail: "The Guardian has not reported recently. Confirm it is running, or switch to Browser only.",
+    };
+  }
+  if (status.roundConfirmed === false) {
+    return {
+      level: "amber",
+      title: "Guardian online",
+      detail: "Configuration sent. Waiting for the Guardian to confirm this round.",
     };
   }
   return {

@@ -1,5 +1,5 @@
 import { gzipSync, gunzipSync, strFromU8, strToU8 } from "fflate";
-import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip19, nip44, type Filter, type NostrEvent } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip19, nip44, verifyEvent, type Filter, type NostrEvent } from "nostr-tools";
 import { publishToRelaysStaggered, queueNostrPublish } from "./nostrPublishQueue";
 import { questionnaireDefinitionHash } from "./questionnaireDefinitionReference";
 import {
@@ -85,7 +85,8 @@ const optionABlindDmInFlightQueries = new Map<string, Promise<NostrEvent[]>>();
 let optionABlindDmActiveQueryCount = 0;
 const optionABlindDmQueryWaiters: Array<() => void> = [];
 const SHARED_GIFT_WRAP_SEEN_EVENT_LIMIT = 512;
-const optionABlindDmSignerDecodeCache = new Map<string, Promise<{ rumorContent: string; sealPubkey: string } | null>>();
+type DecodedGiftWrap = { rumorContent: string; sealPubkey: string; seal: NostrEvent };
+const optionABlindDmSignerDecodeCache = new Map<string, Promise<DecodedGiftWrap | null>>();
 
 type BlindRequestDmEnvelope = {
   type: "optiona_blind_request_dm";
@@ -1484,6 +1485,11 @@ function parseCoordinatorStateDmContent(content: string): OptionACoordinatorStat
   }
 }
 
+function isWorkerHeartbeat(snapshot: WorkerStatusSnapshot, decoded: DecodedGiftWrap) {
+  // The status can initiate delegation. Match the signed sender, not just the payload.
+  return toNpub(decoded.sealPubkey) === snapshot.workerNpub && verifyEvent(decoded.seal);
+}
+
 function parseWorkerStatusDmContent(content: string): WorkerStatusSnapshot | null {
   try {
     const parsed = JSON.parse(content) as Partial<WorkerStatusDmEnvelope> | WorkerStatusSnapshot;
@@ -1759,7 +1765,7 @@ function getSignerGiftWrapCacheKey(event: NostrEvent) {
 
 function setSignerGiftWrapDecodeCache(
   key: string,
-  value: Promise<{ rumorContent: string; sealPubkey: string } | null>,
+  value: Promise<DecodedGiftWrap | null>,
 ) {
   optionABlindDmSignerDecodeCache.delete(key);
   optionABlindDmSignerDecodeCache.set(key, value);
@@ -1803,6 +1809,7 @@ async function decodeGiftWrapWithSigner(input: {
     return {
       rumorContent: rumor.content,
       sealPubkey: sealEvent.pubkey,
+      seal: sealEvent,
     };
   })();
   setSignerGiftWrapDecodeCache(cacheKey, decodePromise);
@@ -1841,6 +1848,7 @@ function decodeGiftWrapWithSecretKey(input: {
   return {
     rumorContent: rumor.content,
     sealPubkey: sealEvent.pubkey,
+    seal: sealEvent,
   };
 }
 
@@ -1908,7 +1916,7 @@ function createSignerGiftWrapSubscription<T>(input: {
   keyOf: (value: T) => string;
   onValue: (value: T) => void;
   onError?: (error: Error) => void;
-  validate?: (value: T, decoded: { rumorContent: string; sealPubkey: string }) => boolean;
+  validate?: (value: T, decoded: DecodedGiftWrap) => boolean;
   strictRelays?: boolean;
 }) {
   if (!input.signer.nip44Decrypt) {
@@ -2016,7 +2024,7 @@ function createSecretKeyGiftWrapSubscription<T>(input: {
   keyOf: (value: T) => string;
   onValue: (value: T) => void;
   onError?: (error: Error) => void;
-  validate?: (value: T, decoded: { rumorContent: string; sealPubkey: string }) => boolean;
+  validate?: (value: T, decoded: DecodedGiftWrap) => boolean;
   strictRelays?: boolean;
 }) {
   let secretKey: Uint8Array;
@@ -3965,7 +3973,7 @@ export async function fetchOptionAWorkerStatusDms(input: {
         continue;
       }
       const snapshot = parseWorkerStatusDmContent(decoded.rumorContent);
-      if (!snapshot) {
+      if (!snapshot || !isWorkerHeartbeat(snapshot, decoded)) {
         continue;
       }
       if (coordinatorFilter && snapshot.coordinatorNpub !== coordinatorFilter) {
@@ -4013,7 +4021,7 @@ export async function fetchOptionAWorkerStatusDmsWithNsec(input: {
         continue;
       }
       const snapshot = parseWorkerStatusDmContent(decoded.rumorContent);
-      if (!snapshot) {
+      if (!snapshot || !isWorkerHeartbeat(snapshot, decoded)) {
         continue;
       }
       if (coordinatorFilter && snapshot.coordinatorNpub !== coordinatorFilter) {
@@ -4535,8 +4543,7 @@ export function subscribeOptionAParticipantStatusDms(input: {
   });
 }
 
-export function subscribeOptionAWorkerStatusDms(input: {
-  signer: SignerService;
+export function subscribeOptionAWorkerStatusDms(input: ({ nsec: string } | { signer: SignerService }) & {
   coordinatorNpub?: string;
   workerNpub?: string;
   relays?: string[];
@@ -4544,27 +4551,24 @@ export function subscribeOptionAWorkerStatusDms(input: {
   onSnapshot: (snapshot: WorkerStatusSnapshot) => void;
   onError?: (error: Error) => void;
 }) {
-  const coordinatorFilter = input.coordinatorNpub?.trim() ?? "";
-  const workerFilter = input.workerNpub?.trim() ?? "";
-  return createSignerGiftWrapSubscription<WorkerStatusSnapshot>({
-    signer: input.signer,
+  const coordinator = input.coordinatorNpub?.trim();
+  const worker = input.workerNpub?.trim();
+  const options = {
     relays: input.relays,
     since: input.since,
     stage: "subscribe_worker_status",
     parse: parseWorkerStatusDmContent,
-    keyOf: (value) => `${value.workerNpub}:${value.coordinatorNpub}:${value.heartbeatAt}`,
+    keyOf: (value: WorkerStatusSnapshot) => `${value.workerNpub}:${value.coordinatorNpub}:${value.heartbeatAt}`,
     onValue: input.onSnapshot,
     onError: input.onError,
-    validate: (value) => {
-      if (coordinatorFilter && value.coordinatorNpub !== coordinatorFilter) {
-        return false;
-      }
-      if (workerFilter && value.workerNpub !== workerFilter) {
-        return false;
-      }
-      return true;
-    },
-  });
+    validate: (value: WorkerStatusSnapshot, decoded: DecodedGiftWrap) =>
+      (!coordinator || value.coordinatorNpub === coordinator)
+      && (!worker || value.workerNpub === worker)
+      && isWorkerHeartbeat(value, decoded),
+  };
+  return "nsec" in input
+    ? createSecretKeyGiftWrapSubscription({ ...options, nsec: input.nsec })
+    : createSignerGiftWrapSubscription({ ...options, signer: input.signer });
 }
 
 export function subscribeOptionAWorkerDelegationDms(input: {

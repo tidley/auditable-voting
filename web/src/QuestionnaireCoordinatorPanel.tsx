@@ -41,6 +41,7 @@ import { deriveActorDisplayId } from "./actorDisplay";
 import QuestionnaireResultsDashboard, { type QuestionnaireResultsDashboardResponseDetail } from "./QuestionnaireResultsDashboard";
 import { readCachedQuestionnaireDefinition, storeCachedQuestionnaireDefinition, storeCachedQuestionnaireDefinitionReference } from "./questionnaireDefinitionCache";
 import { buildQuestionnaireDefinitionReference, questionnaireDefinitionEventHash, selectNewestMatchingQuestionnaireDefinition } from "./questionnaireDefinitionReference";
+import type { IssuerStatus } from "./otpDelivery/issuerStatus";
 import { tryWriteClipboard } from "./clipboard";
 import { uploadQuestionnaireResultPack } from "./questionnaireResultPack";
 import { fetchLatestQuestionnaireDefinitionByCoordinator, fetchQuestionnaireBlindResponses, fetchQuestionnaireProvisionalResponses, fetchQuestionnaireResultSummary } from "./questionnaireTransport";
@@ -59,6 +60,7 @@ import {
   type QuestionnaireProvisionalResponseEvent,
   type QuestionnaireSubmissionDecisionEvent,
 } from "./questionnaireResponsePublish";
+import { DEFAULT_NOSTR_DM_RELAYS } from "./nostrRelayConfig";
 import { decodeNsec } from "./nostrIdentity";
 import { normalizeRelaysRust } from "./wasm/auditableVotingCore";
 import {
@@ -72,6 +74,7 @@ import { LocalisedTextTranslations } from "./ui/LocalisedTextTranslations";
 import {
   type WorkerElectionConfigSnapshot,
   type PrivateQueueProgress,
+  subscribeOptionAWorkerStatusDms,
   fetchOptionAWorkerStatusDms,
   fetchOptionAWorkerStatusDmsWithNsec,
   publishOptionAWorkerDelegationDm,
@@ -88,6 +91,7 @@ import {
   publishWorkerDelegationCertificate,
   publishWorkerDelegationRevocation,
   upsertStoredWorkerDelegation,
+  workerElectionConfigSyncKey,
   type WorkerCapability,
   type WorkerDelegationCertificate,
   type WorkerDelegationRevocation,
@@ -125,22 +129,6 @@ function normaliseCloseTimerUnit(value: unknown): CloseTimerUnit {
   return CLOSE_TIMER_UNITS.some((entry) => entry.value === value)
     ? value as CloseTimerUnit
     : "minutes";
-}
-
-function stableConfigValue(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(stableConfigValue).join(",")}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) => left.localeCompare(right));
-  return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stableConfigValue(entry)}`).join(",")}}`;
-}
-
-function workerElectionConfigSyncKey(snapshot: WorkerElectionConfigSnapshot) {
-  const { configVersion: _configVersion, sentAt: _sentAt, ...config } = snapshot;
-  return `${snapshot.electionId}:${snapshot.workerNpub}:${snapshot.delegationId}:${stableConfigValue(config)}`;
 }
 
 function closeTimerUnitToMinutes(unit: CloseTimerUnit) {
@@ -184,13 +172,7 @@ type QuestionnaireCoordinatorPanelProps = {
   onConfigureQuestionnaireRelays?: () => void;
   onConfigureWorker?: (questionnaireId: string) => void;
   onWorkerDelegationChange?: (delegation: WorkerDelegationCertificate | null) => void;
-  onIssuerStatusChange?: (status: {
-    mode: "browser_only" | "delegated_worker";
-    workerNpub?: string | null;
-    heartbeatAt?: string | null;
-    delegationId?: string | null;
-    summaryIssuerNpub?: string | null;
-  }) => void;
+  onIssuerStatusChange?: (status: IssuerStatus) => void;
   onPublishedDefinitionChange?: (published: boolean) => void;
   onWorkerActiveChange?: (active: boolean) => void;
   initialQuestionnaireId?: string;
@@ -651,11 +633,7 @@ const DEFAULT_WORKER_CONTROL_RELAYS = normalizeRelaysRust([
   "wss://relay.damus.io",
   "wss://relay.primal.net",
 ]);
-const DEFAULT_WORKER_DM_RELAYS = normalizeRelaysRust([
-  "wss://vm-1734.lnvps.cloud/",
-  "wss://relay.nostr.net",
-  "wss://relay.primal.net",
-]);
+const DEFAULT_WORKER_DM_RELAYS = normalizeRelaysRust(DEFAULT_NOSTR_DM_RELAYS);
 const WORKER_DM_REJECTING_RELAYS = new Set([
   "wss://relay.nostr.info",
   "wss://nip17.com",
@@ -1220,6 +1198,7 @@ const WORKER_LAUNCHER_TARGET_OPTIONS: Array<{ key: WorkerLauncherTargetKey; labe
 ];
 const WORKER_DEFAULT_RUST_LOG = "info,auditable_voting_worker=debug,nostr_relay_pool=info,nostr_sdk=info,nostr=info,tungstenite=info,tokio_tungstenite=info";
 const WORKER_DEFAULT_POLL_SECONDS = "5";
+const WORKER_HEARTBEAT_SECONDS = "10";
 const WORKER_MINIMUM_VERSION = "0.1.52";
 const WORKER_RELEASE_DOWNLOAD_URL = "https://github.com/tidley/auditable-voting/releases/latest/download/auditable-voting-worker-linux-x64.tar.gz";
 const WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS = 2 * 60 * 1000;
@@ -1229,12 +1208,13 @@ function buildWorkerDirectCommand(input: {
   coordinatorNpub: string;
   workerNsec: string;
   workerRelays: string;
+  dmRelays: string[];
 }) {
   const coordinatorNpub = input.coordinatorNpub.trim() || "npub1...";
   const workerNsec = input.workerNsec.trim() || "nsec1...";
   const workerNpub = deriveWorkerNpubFromNsec(workerNsec) || "npub1worker";
   const workerRelays = sanitizeWorkerRelays(input.workerRelays).join(",");
-  const workerDmRelays = deriveWorkerDmRelays(input.workerRelays).join(",");
+  const workerDmRelays = input.dmRelays.join(",");
 
   if (input.target.shell === "powershell") {
     const legacyBinaryFilename = input.target.legacyBinaryFilename?.trim();
@@ -1247,6 +1227,7 @@ function buildWorkerDirectCommand(input: {
       `$env:COORDINATOR_NPUB='${escapeForPowerShellSingleQuotedString(coordinatorNpub)}'`,
       `$env:WORKER_RELAYS='${escapeForPowerShellSingleQuotedString(workerRelays)}'`,
       `$env:WORKER_DM_RELAYS='${escapeForPowerShellSingleQuotedString(workerDmRelays)}'`,
+      `$env:WORKER_HEARTBEAT_SECONDS='${WORKER_HEARTBEAT_SECONDS}'`,
       `$env:WORKER_POLL_SECONDS='${WORKER_DEFAULT_POLL_SECONDS}'`,
       `if ($env:AUDITABLE_VOTING_WORKER_STATE_DIR) { $env:WORKER_STATE_DIR=$env:AUDITABLE_VOTING_WORKER_STATE_DIR } else { $env:WORKER_STATE_DIR='.worker-state\\${escapeForPowerShellSingleQuotedString(coordinatorNpub)}\\${escapeForPowerShellSingleQuotedString(workerNpub)}' }`,
       "New-Item -ItemType Directory -Force -Path $env:WORKER_STATE_DIR | Out-Null",
@@ -1271,7 +1252,7 @@ function buildWorkerDirectCommand(input: {
       `  throw \"Audit proxy version $ParsedVersion is below minimum $RequiredVersion. Download the latest release from ${WORKER_RELEASE_DOWNLOAD_URL} before continuing.\"`,
       "}",
       "",
-      'Write-Host "Audit proxy version: $ParsedVersion"',
+      'Write-Host "Starting Guardian $ParsedVersion. Keep this running. Check setup in the Guardian tab."',
       "& $ExecutablePath",
     ].join("\n");
   }
@@ -1287,40 +1268,46 @@ function buildWorkerDirectCommand(input: {
   const escapedWorkerRelays = escapeForDoubleQuotedBash(workerRelays);
   const escapedWorkerDmRelays = escapeForDoubleQuotedBash(workerDmRelays);
   return [
-    "start_auditable_voting_proxy() {",
-    `  curl -L --fail "${escapeForDoubleQuotedBash(input.target.assetUrl)}" -o "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || return 1`,
-    `  tar -xzf "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || return 1`,
-    `  chmod +x "./${escapedBinaryFilename}" || true`,
-    legacyBinaryFilename ? `  if [ -e "./${escapedLegacyBinaryFilename}" ]; then chmod +x "./${escapedLegacyBinaryFilename}"; fi` : "",
+    "(",
+    "  umask 077",
+    '  if [ -n "${AUDITABLE_VOTING_WORKER_BINARY:-}" ]; then',
+    '    AUDIT_PROXY_BINARY="$AUDITABLE_VOTING_WORKER_BINARY"',
+    '    if [ ! -x "$AUDIT_PROXY_BINARY" ]; then echo "Guardian binary not executable." >&2; exit 1; fi',
+    '  else',
+    `    curl -L --fail "${escapeForDoubleQuotedBash(input.target.assetUrl)}" -o "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || exit 1`,
+    `    tar -xzf "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || exit 1`,
+    `    chmod +x "./${escapedBinaryFilename}" || true`,
+    legacyBinaryFilename ? `    if [ -e "./${escapedLegacyBinaryFilename}" ]; then chmod +x "./${escapedLegacyBinaryFilename}"; fi` : "",
     "",
-    `  if [ -x "./${escapedBinaryFilename}" ]; then`,
-    `    AUDIT_PROXY_BINARY="./${escapedBinaryFilename}"`,
+    `    if [ -x "./${escapedBinaryFilename}" ]; then`,
+    `      AUDIT_PROXY_BINARY="./${escapedBinaryFilename}"`,
     ...(legacyBinaryFilename
       ? [
-          `  elif [ -x "./${escapedLegacyBinaryFilename}" ]; then`,
-          `    AUDIT_PROXY_BINARY="./${escapedLegacyBinaryFilename}"`,
+          `    elif [ -x "./${escapedLegacyBinaryFilename}" ]; then`,
+          `      AUDIT_PROXY_BINARY="./${escapedLegacyBinaryFilename}"`,
         ]
       : []),
-    "  else",
-    "    echo 'Audit proxy executable not found after extraction.' >&2",
-    "    return 1",
-    "  fi",
+    "    else",
+    "      echo 'Audit proxy executable not found after extraction.' >&2",
+    "      exit 1",
+    "    fi",
     "",
+    '  fi',
     `  WORKER_MINIMUM_VERSION="${WORKER_MINIMUM_VERSION}"`,
-    '  WORKER_VERSION="$("$AUDIT_PROXY_BINARY" --version | awk \'{print $2}\')" || return 1',
+    '  WORKER_VERSION="$("$AUDIT_PROXY_BINARY" --version | awk \'{print $2}\')" || exit 1',
     "  if [ -z \"$WORKER_VERSION\" ]; then",
     '    echo "Unable to determine audit proxy version." >&2',
-    "    return 1",
+    "    exit 1",
     "  fi",
     "  if ! echo \"$WORKER_VERSION\" | grep -Eq \"^[0-9]+\\.[0-9]+\\.[0-9]+$\"; then",
     '    echo "Unexpected audit proxy version format: $WORKER_VERSION" >&2',
-    "    return 1",
+    "    exit 1",
     "  fi",
     '  WORKER_VERSION_VALUE="$(echo "$WORKER_VERSION" | awk -F. \'{printf "%d%03d%03d", $1, $2, $3}\')"',
     '  WORKER_MINIMUM_VERSION_VALUE="$(echo "$WORKER_MINIMUM_VERSION" | awk -F. \'{printf "%d%03d%03d", $1, $2, $3}\')"',
     "  if [ \"$WORKER_VERSION_VALUE\" -lt \"$WORKER_MINIMUM_VERSION_VALUE\" ]; then",
     `    echo "Audit proxy version $WORKER_VERSION is below minimum $WORKER_MINIMUM_VERSION. Download the latest release from ${WORKER_RELEASE_DOWNLOAD_URL} before continuing." >&2`,
-    "    return 1",
+    "    exit 1",
     "  fi",
     "",
     `  export RUST_LOG="${WORKER_DEFAULT_RUST_LOG}"`,
@@ -1328,14 +1315,14 @@ function buildWorkerDirectCommand(input: {
     `  export COORDINATOR_NPUB="${escapedCoordinatorNpub}"`,
     `  export WORKER_RELAYS="${escapedWorkerRelays}"`,
     `  export WORKER_DM_RELAYS="${escapedWorkerDmRelays}"`,
+    `  export WORKER_HEARTBEAT_SECONDS="${WORKER_HEARTBEAT_SECONDS}"`,
     `  export WORKER_POLL_SECONDS="${WORKER_DEFAULT_POLL_SECONDS}"`,
     `  export WORKER_STATE_DIR="\${AUDITABLE_VOTING_WORKER_STATE_DIR:-./.worker-state/${escapedCoordinatorNpub}/${escapedWorkerNpub}}"`,
-    '  mkdir -p "$WORKER_STATE_DIR" || return 1',
-    '  echo "Audit proxy version: $WORKER_VERSION"',
-    '  echo "Starting audit proxy..."',
+    '  mkdir -p "$WORKER_STATE_DIR" || exit 1',
+    '  echo "Guardian version: $WORKER_VERSION"',
+    '  echo "Starting Guardian. Keep this running. Check setup in the Guardian tab."',
     '  "$AUDIT_PROXY_BINARY"',
-    "}",
-    "start_auditable_voting_proxy",
+    ")",
   ].join("\n");
 }
 
@@ -1857,9 +1844,19 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
   };
   const autoConfirmWorkerKeyRef = useRef<string | null>(null);
   const autoConfirmWorkerInFlightRef = useRef(false);
+  const [guardianFailed, setGuardianFailed] = useState(false);
+  const [configuringGuardian, setConfiguringGuardian] = useState(false);
+  const [quickStart, setQuickStart] = useState<{ target: string; copiedAt: number } | null>(null);
+  const [coordinatorNpub, setCoordinatorNpub] = useState("");
+  const guardianTarget = `${coordinatorNpub}:${questionnaireId}:${delegatedWorkerNpub}`;
+  const quickStartAt = quickStart?.target === guardianTarget ? quickStart.copiedAt : null;
+  useEffect(() => {
+    setQuickStart(null);
+    setGuardianFailed(false);
+    autoConfirmWorkerKeyRef.current = null;
+  }, [guardianTarget]);
   const { isCopied: isCopyLabelActive, showCopied: showCopyLabel } = useTransientCopiedLabel();
   const [coordinatorNsec, setCoordinatorNsec] = useState("");
-  const [coordinatorNpub, setCoordinatorNpub] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [isCloseAndPublishInFlight, setIsCloseAndPublishInFlight] = useState(false);
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
@@ -2175,6 +2172,9 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
       if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
         setLastWorkerRevocationState("expired");
         props.onWorkerDelegationChange?.(null);
+      } else if (stored?.publicationPending) {
+        setLastWorkerRevocationState("pending_activation");
+        props.onWorkerDelegationChange?.(null);
       } else if (stored?.mode === "delegated_worker" && storedDelegation) {
         setLastWorkerRevocationState("active");
         props.onWorkerDelegationChange?.(storedDelegation);
@@ -2208,6 +2208,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     }
   }, [isProxyBuildPage, questionnaireId]);
 
+  const listenForGuardian = isProxyBuildPage || delegationMode === "delegated_worker";
   useEffect(() => {
     const nsec = coordinatorNsec.trim();
     const coordinatorNpubTrimmed = coordinatorNpub.trim();
@@ -2225,54 +2226,46 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
       return;
     }
     setWorkerStatusNotice("");
+    setAvailableWorkerStatuses([]);
     let cancelled = false;
-    const refreshStatuses = async () => {
-      try {
-        const snapshots = nsec
-          ? await fetchOptionAWorkerStatusDmsWithNsec({
-            nsec,
-            coordinatorNpub: coordinatorNpubTrimmed,
-            limit: 150,
-            since: Math.floor(Date.now() / 1000) - (24 * 60 * 60),
-          })
-          : await fetchOptionAWorkerStatusDms({
-            signer: signer as NonNullable<typeof signer>,
-            coordinatorNpub: coordinatorNpubTrimmed,
-            limit: 150,
-            since: Math.floor(Date.now() / 1000) - (24 * 60 * 60),
-          });
-        if (cancelled) {
-          return;
-        }
-        const latestByWorker = new Map<string, WorkerStatusSnapshot>();
+    const merge = (snapshots: WorkerStatusSnapshot[]) => {
+      if (cancelled || !snapshots.length) return;
+      const receivedAt = Date.now();
+      setAvailableWorkerStatuses((current) => {
+        const latest = new Map(current.map((status) => [status.workerNpub, status]));
+        let changed = false;
         for (const snapshot of snapshots) {
-          const existing = latestByWorker.get(snapshot.workerNpub);
-          if (!existing) {
-            latestByWorker.set(snapshot.workerNpub, snapshot);
-            continue;
-          }
-          if (Date.parse(snapshot.heartbeatAt) > Date.parse(existing.heartbeatAt)) {
-            latestByWorker.set(snapshot.workerNpub, snapshot);
-          }
+          const time = Date.parse(snapshot.heartbeatAt);
+          if (snapshot.coordinatorNpub !== coordinatorNpubTrimmed || !Number.isFinite(time)
+            || time > receivedAt) continue;
+          const previous = latest.get(snapshot.workerNpub);
+          if (previous && Date.parse(previous.heartbeatAt) >= time) continue;
+          latest.set(snapshot.workerNpub, snapshot);
+          changed = true;
         }
-        setAvailableWorkerStatuses(
-          [...latestByWorker.values()].sort((left, right) => Date.parse(right.heartbeatAt) - Date.parse(left.heartbeatAt)),
-        );
-      } catch {
-        if (!cancelled) {
-          setAvailableWorkerStatuses((current) => current);
-        }
-      }
+        return changed ? [...latest.values()].sort((a, b) => Date.parse(b.heartbeatAt) - Date.parse(a.heartbeatAt)) : current;
+      });
     };
-    void refreshStatuses();
-    const intervalId = window.setInterval(() => {
-      void refreshStatuses();
-    }, 25_000);
+    // Subscribe first. A slow history read must never replace a newer live heartbeat.
+    const inbox = { coordinatorNpub: coordinatorNpubTrimmed, relays: deriveWorkerDmRelays(delegatedWorkerControlRelays) };
+    const close = listenForGuardian ? subscribeOptionAWorkerStatusDms({
+      ...inbox, ...(nsec ? { nsec } : { signer: signer! }),
+      onSnapshot: (snapshot) => {
+        if (!cancelled) setWorkerStatusNotice("");
+        merge([snapshot]);
+      },
+      onError: () => {
+        if (!cancelled) setWorkerStatusNotice("Live connection interrupted. Check your relays.");
+      },
+    }) : undefined;
+    const history = { ...inbox, limit: 150, since: Math.floor(Date.now() / 1000) - 2 * 24 * 60 * 60 };
+    void (nsec ? fetchOptionAWorkerStatusDmsWithNsec({ ...history, nsec })
+      : fetchOptionAWorkerStatusDms({ ...history, signer: signer! })).then(merge).catch(() => undefined);
     return () => {
       cancelled = true;
-      window.clearInterval(intervalId);
+      close?.();
     };
-  }, [coordinatorNpub, coordinatorNsec]);
+  }, [coordinatorNpub, coordinatorNsec, delegatedWorkerControlRelays, listenForGuardian]);
 
   useEffect(() => {
     const privateWorker = activePublishedDefinition?.privateWorker;
@@ -3526,54 +3519,54 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     return availableWorkerStatuses.find((entry) => entry.workerNpub === workerNpub) ?? null;
   }, [availableWorkerStatuses, delegatedWorkerNpub]);
 
+  const heartbeatMs = Date.parse(selectedWorkerStatus?.heartbeatAt ?? "");
+  const guardianOnline = Number.isFinite(heartbeatMs)
+    && selectedWorkerStatus?.coordinatorNpub === coordinatorNpub
+    && workerStatusNow - heartbeatMs <= WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS;
+  function guardianConnection() {
+    if (configuringGuardian) return "Sending configuration…";
+    if (guardianFailed) return "Setup failed";
+    if (quickStartAt && !(heartbeatMs > quickStartAt)) return "Waiting for Guardian…";
+    if (lastWorkerRevocationState === "revoked") return "Revoked";
+    const active = activeWorkerDelegation;
+    if (!active || active.coordinatorNpub !== coordinatorNpub || active.workerNpub !== delegatedWorkerNpub || active.electionId !== questionnaireId.trim()) {
+      return guardianOnline ? "Guardian online" : "Not connected";
+    }
+    if (Date.parse(active.expiresAt) <= workerStatusNow) return "Expired";
+    if (lastWorkerRevocationState === "pending_activation") return "Setup incomplete";
+    if (!guardianOnline) return "Waiting for Guardian…";
+    if (selectedWorkerStatus?.activeElectionId === active.electionId
+      && selectedWorkerStatus.delegationId === active.delegationId
+      && selectedWorkerStatus.delegationState === "active" && selectedWorkerStatus.state === "active") {
+      return "Active";
+    }
+    // Released Guardians report online, not active, until the round has work.
+    if (selectedWorkerStatus?.state === "online" && !selectedWorkerStatus.activeElectionId
+      && loadStoredWorkerDelegation(active.electionId)?.lastConfigSyncKey) return "Configuration sent";
+    return "Waiting for round confirmation…";
+  }
+  const delegationStatusLabel = guardianConnection();
+  const paperWarning = selectedWorkerStatus?.workerVersion === "0.1.52"
+    ? "For paper codes, use Browser only or upgrade Guardian to 0.1.53 or later." : null;
   useEffect(() => {
     const summaryIssuerNpub = loadElectionSummary(questionnaireId)?.issueBlindTokensWorker?.workerNpub ?? null;
     props.onIssuerStatusChange?.({
       mode: delegationMode,
       workerNpub: activeWorkerDelegation?.workerNpub ?? selectedWorkerStatus?.workerNpub ?? null,
       heartbeatAt: selectedWorkerStatus?.heartbeatAt ?? null,
-      delegationId: activeWorkerDelegation?.delegationId ?? null,
+      delegationId: delegationStatusLabel === "Active" || delegationStatusLabel === "Configuration sent"
+        ? activeWorkerDelegation?.delegationId ?? null : null,
+      roundConfirmed: delegationStatusLabel === "Active",
       summaryIssuerNpub,
     });
   }, [
     activeWorkerDelegation,
     delegationMode,
+    delegationStatusLabel,
     props.onIssuerStatusChange,
     questionnaireId,
     selectedWorkerStatus,
   ]);
-  const delegationStatusLabel = useMemo(() => {
-    if (lastWorkerRevocationState === "revoked") {
-      return "Revoked";
-    }
-    const active = activeWorkerDelegation;
-    if (!active) {
-      return "None";
-    }
-    const expiresAtMs = Date.parse(active.expiresAt);
-    if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
-      return "Expired";
-    }
-    const heartbeatMs = Date.parse(selectedWorkerStatus?.heartbeatAt ?? "");
-    const workerHeartbeatIsFresh = Number.isFinite(heartbeatMs)
-      && Date.now() - heartbeatMs <= WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS;
-    const workerMatchesDelegation = normaliseWorkerNpub(selectedWorkerStatus?.workerNpub ?? "")
-      === normaliseWorkerNpub(active.workerNpub);
-    const storedWorkerDelegation = loadStoredWorkerDelegation(questionnaireId.trim());
-    const workerConfigurationDelivered = storedWorkerDelegation?.activeDelegation?.delegationId === active.delegationId
-      && Boolean(storedWorkerDelegation.lastConfigSyncKey);
-    if (workerMatchesDelegation && workerHeartbeatIsFresh && (
-      selectedWorkerStatus?.delegationId === active.delegationId
-      || selectedWorkerStatus?.delegationState === "active"
-      || !selectedWorkerStatus?.delegationId
-    )) {
-      return "Active";
-    }
-    if (workerConfigurationDelivered) {
-      return "Configured";
-    }
-    return "Pending activation";
-  }, [activeWorkerDelegation, lastWorkerRevocationState, questionnaireId, selectedWorkerStatus]);
   useEffect(() => {
     props.onWorkerActiveChange?.(delegationStatusLabel === "Active");
   }, [delegationStatusLabel, props.onWorkerActiveChange]);
@@ -3656,11 +3649,20 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     coordinatorNpub,
     workerNsec: generatedWorkerNsec,
     workerRelays: helperRelayList,
-  }), [coordinatorNpub, generatedWorkerNsec, helperRelayList, selectedWorkerLauncherTarget]);
+    dmRelays: deriveWorkerDmRelays(delegatedWorkerControlRelays),
+  }), [coordinatorNpub, delegatedWorkerControlRelays, generatedWorkerNsec, helperRelayList, selectedWorkerLauncherTarget]);
   async function copyWorkerCommand(value: string, key: string) {
     const copied = await tryWriteClipboard(value);
     if (copied) {
       showCopyLabel(key);
+      if (key === "worker-direct-command") {
+        autoConfirmWorkerKeyRef.current = null;
+        setGuardianFailed(false);
+        setWorkerStatusNotice("");
+        setQuickStart({ target: guardianTarget, copiedAt: Date.now() });
+      }
+    } else if (key === "worker-direct-command") {
+      setWorkerStatusNotice("Copy failed. Allow clipboard access and try again.");
     }
   }
   const lastParticipantCountPublishKeyRef = useRef("");
@@ -4772,6 +4774,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     const existingActiveDelegationExpiresAtMs = Date.parse(existingActiveDelegation?.expiresAt ?? "");
     const canReuseActiveDelegation = Boolean(
       existingActiveDelegation
+      && existingActiveDelegation.coordinatorNpub === coordinatorNpubTrimmed
       && lastWorkerRevocationState !== "revoked"
       && (!Number.isFinite(existingActiveDelegationExpiresAtMs) || existingActiveDelegationExpiresAtMs > Date.now())
       && normaliseWorkerNpub(existingActiveDelegation.workerNpub) === workerNpub
@@ -4897,23 +4900,36 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     }
     setStatus(canReuseActiveDelegation ? "Synchronising audit proxy configuration..." : "Publishing audit proxy delegation...");
     try {
-      const dmResult = canReuseActiveDelegation ? null : await publishOptionAWorkerDelegationDm({
+      const dmResult = canReuseActiveDelegation && !options?.forceConfigSync ? null : await publishOptionAWorkerDelegationDm({
         signer: createSignerService(),
         recipientNpub: workerNpub,
         delegation,
         fallbackNsec: coordinatorNsecTrimmed,
         relays: workerDmRelays,
       });
+      if (dmResult?.successes === 0) throw new Error("No relay accepted the Guardian delegation.");
+      const stillCurrent = () => {
+        const current = loadStoredWorkerDelegation(electionId);
+        if (current?.activeDelegation?.delegationId !== delegation.delegationId || current.lastRevocation?.delegationId === delegation.delegationId) {
+          throw new Error("Guardian selection changed. Check this round before retrying.");
+        }
+        return current;
+      };
+      const needsPublication = !canReuseActiveDelegation || loadStoredWorkerDelegation(electionId)?.publicationPending;
       const storedDelegation = upsertStoredWorkerDelegation({
         electionId,
         mode: "delegated_worker",
+        publicationPending: Boolean(needsPublication),
         activeDelegation: delegation,
         lastRevocation: null,
         lastUpdatedAt: new Date().toISOString(),
       })?.activeDelegation ?? delegation;
+      setDelegationMode("delegated_worker");
       setActiveWorkerDelegation(storedDelegation);
-      props.onWorkerDelegationChange?.(storedDelegation);
-      setLastWorkerRevocationState("pending_activation");
+      if (needsPublication) {
+        props.onWorkerDelegationChange?.(null);
+        setLastWorkerRevocationState("pending_activation");
+      }
       let configResultSummary = "";
       const preparedWorkerConfig = (() => {
         const freshCoordinatorState = loadCoordinatorState({
@@ -4952,7 +4968,8 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           whitelistNpubs,
           proxyVoterNpubs,
           ballotGroupsByNpub,
-          bearerInviteCodes,
+          bearerInviteCodes: bearerInviteCodes.map(({ note: _note, autoRequestBallot: _auto, markedUsedAt: _used, ...entry }) => entry),
+          paperBallotAdmissions: Object.values(freshCoordinatorState?.paperBallotAdmissions ?? {}),
           eligibilityRequired: delegatedWorkerCapabilities.includes("issue_blind_tokens"),
           blindSigningPrivateKey: delegatedWorkerCapabilities.includes("issue_blind_tokens")
             ? blindSigningPrivateKeyForWorker
@@ -5022,14 +5039,10 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         if (configDmResult.successes === 0) {
           throw new Error("Audit proxy configuration could not reach any relay.");
         }
-        upsertStoredWorkerDelegation({
-          electionId,
-          mode: "delegated_worker",
-          activeDelegation: storedDelegation,
-          lastRevocation: null,
-          lastUpdatedAt: new Date().toISOString(),
-          lastConfigSyncKey: preparedWorkerConfig.configSyncKey,
-        });
+        const current = stillCurrent();
+        if (current.lastConfigVersion === workerElectionConfigSnapshot.configVersion) {
+          upsertStoredWorkerDelegation({ ...current, lastUpdatedAt: new Date().toISOString(), lastConfigSyncKey: preparedWorkerConfig.configSyncKey });
+        }
         configResultSummary = `, ${configDmResult.successes} config DM relay successes`;
       } else {
         console.info("[worker-config] sync skipped", {
@@ -5041,12 +5054,16 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       }
       // The public certificate activates voter routing to the proxy. Publish it
       // only after the proxy has a reachable election configuration.
-      const publicResult = canReuseActiveDelegation ? null : await publishWorkerDelegationCertificate({
+      const publicResult = !needsPublication ? null : await publishWorkerDelegationCertificate({
         coordinatorNsec: coordinatorNsecTrimmed || undefined,
         signer: createSignerService(),
         delegation,
         relays: controlRelays,
       });
+      if (publicResult?.successes === 0) throw new Error("No relay accepted the Guardian certificate.");
+      if (needsPublication) {
+        upsertStoredWorkerDelegation({ ...stillCurrent(), lastUpdatedAt: new Date().toISOString(), publicationPending: false });
+      }
       const existingSummary = loadElectionSummary(electionId);
       if (existingSummary) {
         upsertElectionSummary({
@@ -5062,91 +5079,60 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
             : null,
         });
       }
+      setLastWorkerRevocationState("active");
+      props.onWorkerDelegationChange?.(storedDelegation);
       setStatus(
         `${options?.statusPrefix ? `${options.statusPrefix} ` : ""}Audit proxy configured (${publicResult?.successes ?? 0} public relay successes, ${dmResult?.successes ?? 0} delegation DM relay successes${configResultSummary}).`,
       );
+      return true;
     } catch (error) {
       setStatus(`${options?.statusPrefix ? `${options.statusPrefix} ` : ""}${error instanceof Error ? error.message : "Audit proxy configuration failed."}`);
     }
   }
 
-  useEffect(() => {
-    if (
-      !isProxyBuildPage
-      || delegationMode !== "delegated_worker"
-      || autoConfirmWorkerInFlightRef.current
-    ) {
-      return;
-    }
-    const electionId = questionnaireId.trim();
-    const coordinatorNpubTrimmed = coordinatorNpub.trim();
-    const coordinatorNsecTrimmed = coordinatorNsec.trim();
-    if (!electionId || !coordinatorNpubTrimmed || !coordinatorNsecTrimmed) {
-      return;
-    }
-
-    const generatedNpub = normaliseWorkerNpub(generatedWorkerNpub);
-    const selectedNpub = normaliseWorkerNpub(delegatedWorkerNpub);
-    const generatedStatus = generatedNpub
-      ? availableWorkerStatuses.find((entry) => normaliseWorkerNpub(entry.workerNpub) === generatedNpub) ?? null
-      : null;
-    const selectedStatus = selectedNpub
-      ? availableWorkerStatuses.find((entry) => normaliseWorkerNpub(entry.workerNpub) === selectedNpub) ?? null
-      : null;
-    const recognisedStatus = generatedStatus ?? selectedStatus;
-    const recognisedNpub = normaliseWorkerNpub(recognisedStatus?.workerNpub ?? "");
-    if (!recognisedStatus || !recognisedNpub) {
-      return;
-    }
-
-    const heartbeatMs = Date.parse(recognisedStatus.heartbeatAt);
-    if (!Number.isFinite(heartbeatMs) || Date.now() - heartbeatMs > WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS) {
-      return;
-    }
-
-    if (selectedNpub !== recognisedNpub) {
-      selectAvailableWorkerStatus(recognisedStatus);
-      return;
-    }
-
-    const coordinatorState = loadCoordinatorState({
-      coordinatorNpub: coordinatorNpubTrimmed,
-      electionId,
-    });
-
-    const autoConfirmKey = [
-      electionId,
-      coordinatorNpubTrimmed,
-      recognisedNpub,
-      coordinatorState?.blindSigningPrivateKey?.keyId ?? "no-blind-key",
-      activeWorkerDelegation?.delegationId ?? "new-delegation",
-      delegatedWorkerCapabilities.join(","),
-    ].join(":");
-    if (autoConfirmWorkerKeyRef.current === autoConfirmKey) {
-      return;
-    }
-
-    autoConfirmWorkerKeyRef.current = autoConfirmKey;
+  const guardianConfigKey = [guardianTarget, delegatedWorkerCapabilities.join(",")].join(":");
+  async function confirmGuardian(manual: boolean) {
+    if (autoConfirmWorkerInFlightRef.current) return;
     autoConfirmWorkerInFlightRef.current = true;
-    setStatus("Audit proxy detected; confirming configuration...");
-    void delegateToWorker({ statusPrefix: "Audit proxy detected." }).finally(() => {
+    autoConfirmWorkerKeyRef.current = guardianConfigKey;
+    setConfiguringGuardian(true);
+    setGuardianFailed(false);
+    setQuickStart(null);
+    try {
+      if (!await delegateToWorker({ forceConfigSync: manual || quickStartAt !== null })) {
+        setGuardianFailed(true);
+      }
+    } catch (error) {
+      setGuardianFailed(true);
+      setStatus(error instanceof Error ? error.message : "Guardian configuration failed.");
+    } finally {
       autoConfirmWorkerInFlightRef.current = false;
-    });
-  }, [
-    activeWorkerDelegation,
-    availableWorkerStatuses,
-    coordinatorNpub,
-    coordinatorNsec,
-    delegatedWorkerCapabilities,
-    delegatedWorkerNpub,
-    delegationMode,
-    generatedWorkerNpub,
-    isProxyBuildPage,
-    questionnaireId,
-    selectAvailableWorkerStatus,
-  ]);
+      setConfiguringGuardian(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!isProxyBuildPage || !guardianOnline || !selectedQuestionnaireIsKnownPublished || autoConfirmWorkerInFlightRef.current) return;
+    const electionId = questionnaireId.trim();
+    const workerNpub = normaliseWorkerNpub(delegatedWorkerNpub);
+    if (!electionId || !coordinatorNpub.trim() || !coordinatorNsec.trim() || !workerNpub
+      || selectedWorkerStatus?.coordinatorNpub !== coordinatorNpub.trim()) return;
+    // Opening the tab never authorises a worker. A copied command arms only its own
+    // account and round, and only for a heartbeat after the organiser copied it.
+    if (quickStartAt !== null) {
+      if (heartbeatMs <= quickStartAt || workerNpub !== generatedWorkerNpub) return;
+    } else if (delegationMode !== "delegated_worker" || lastWorkerRevocationState === "revoked"
+      || (activeWorkerDelegation && Date.parse(activeWorkerDelegation.expiresAt) <= Date.now())
+      || lastWorkerRevocationState === "expired") return;
+    if (autoConfirmWorkerKeyRef.current === guardianConfigKey) return;
+    void confirmGuardian(false);
+  }, [activeWorkerDelegation, coordinatorNpub, coordinatorNsec, delegatedWorkerNpub,
+    delegationMode, generatedWorkerNpub, guardianOnline, guardianConfigKey, heartbeatMs,
+    isProxyBuildPage, lastWorkerRevocationState, questionnaireId, quickStartAt, selectedWorkerStatus, selectedQuestionnaireIsKnownPublished]);
 
   function applyBrowserOnlyLocalReset(electionId: string, revocation: WorkerDelegationRevocation | null) {
+    setQuickStart(null);
+    setGuardianFailed(false);
     setLastWorkerRevocationState("revoked");
     setActiveWorkerDelegation(null);
     props.onWorkerDelegationChange?.(null);
@@ -5523,9 +5509,6 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
   }
 
 	  if (view === "responses") {
-	    const issuerHeartbeatMs = Date.parse(selectedWorkerStatus?.heartbeatAt ?? "");
-	    const issuerHeartbeatFresh = Number.isFinite(issuerHeartbeatMs)
-	      && workerStatusNow - issuerHeartbeatMs < 5 * 60 * 1000;
 	    const delegatedIssuer = delegationMode === "delegated_worker";
 	    return (
 	      <>
@@ -5538,9 +5521,10 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
               <>
                 Ballot issuer: Guardian <code>{activeWorkerDelegation.workerNpub}</code>. Last heartbeat:{" "}
                 <strong>{formatWorkerTime(selectedWorkerStatus?.heartbeatAt, "Not seen")}</strong>.{" "}
-                {issuerHeartbeatFresh
-                  ? "Ready to issue."
-                  : "No recent heartbeat. Open Guardian → Connection details and confirm the worker, or switch to Browser only for this test."}
+                {delegationStatusLabel === "Active" ? "Ready to issue."
+                  : delegationStatusLabel === "Configuration sent" ? "Configuration sent. Add voters to start."
+                  : "Round not confirmed. Check Guardian → Connection details."}
+                {paperWarning ? <strong> {paperWarning}</strong> : null}
               </>
             ) : delegatedIssuer ? (
               <>No active Guardian. Connect one or choose Browser only.</>
@@ -6310,7 +6294,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
               ) : null}
 
 	          </div>
-	          {hasBuildSideActions ? (
+	          {hasBuildSideActions && !isProxyBuildPage ? (
 	            <aside className='simple-questionnaire-build-aside'>
 	              <section className='simple-questionnaire-build-side-card simple-questionnaire-build-actions'>
 	                {showEmptyRosterRoundNotice ? (
@@ -6376,7 +6360,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                     <div>
                       <h4 className='simple-delegate-title'>1. Guardian account</h4>
                     </div>
-                    <UiButton icon='key' className='simple-voter-secondary' onPress={generateWorkerCredentials}>
+                    <UiButton icon='key' className='simple-voter-secondary' isDisabled={configuringGuardian} onPress={generateWorkerCredentials}>
                       New account
                     </UiButton>
                   </div>
@@ -6421,6 +6405,8 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                   <div className='simple-delegate-section-head'>
                     <div>
                       <h4 className='simple-delegate-title'>2. Start Guardian</h4>
+                      <p className='simple-voter-note'>Run the command on your Guardian. Keep it running. The command contains a private key.</p>
+                      <p className='simple-voter-note'>Copying enables automatic setup for this round. Keep this tab open.</p>
                     </div>
                   </div>
                   <div className='simple-delegate-launch-controls'>
@@ -6438,6 +6424,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                     <UiButton
                       icon={isCopyLabelActive("worker-direct-command") ? "check" : "copy"}
                       className='simple-voter-primary'
+                      isDisabled={configuringGuardian || !coordinatorNsec || !coordinatorNpub || !generatedWorkerNsec || generatedWorkerNpub !== delegatedWorkerNpub}
                       onPress={() => void copyWorkerCommand(workerDirectCommand, "worker-direct-command")}
                     >
                       {isCopyLabelActive("worker-direct-command") ? "Copied" : "Copy quick start"}
@@ -6445,26 +6432,38 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                   </div>
                   <div className='simple-delegate-confirm-panel'>
                     <div>
-                      <h4 className='simple-delegate-confirm-title'>3. Confirm connection</h4>
+                      <h4 className='simple-delegate-confirm-title'>3. Check connection</h4>
+                      <p className='simple-organiser-connection' role='status'>Connection: {delegationStatusLabel}</p>
+                      <p className='simple-voter-note'>{!selectedQuestionnaireIsKnownPublished ? 'Go live before connecting.'
+                        : delegationStatusLabel === 'Active' ? 'Ready. Continue to Voters.'
+                        : delegationStatusLabel === 'Configuration sent' ? 'Go to Voters. An idle Guardian becomes Active when there’s work.'
+                        : guardianFailed ? 'Check the error, then select Confirm configuration.'
+                        : configuringGuardian ? 'Keep this tab open.'
+                        : quickStartAt && workerStatusNow - quickStartAt > 30000 ? 'Check the terminal and relays. Use Confirm configuration to retry.'
+                        : 'Wait for Configuration sent or Active. Use Confirm configuration to retry.'}</p>
+                      {paperWarning ? <p className='simple-voter-note'>{paperWarning}</p> : null}
+                      {isProxyBuildPage && guardianFailed ? statusNotice : null}
+                      {workerStatusNotice ? <p className='simple-voter-note' role='status'>{workerStatusNotice}</p> : null}
                     </div>
                     <UiButton
                       icon='check'
                       className='simple-voter-primary simple-voter-primary-wide simple-delegate-confirm-button'
-                      onPress={() => void delegateToWorker({ forceConfigSync: true })}
+                      isDisabled={configuringGuardian}
+                      onPress={() => void confirmGuardian(true)}
                     >
                       Confirm configuration
                     </UiButton>
                   </div>
                 </section>
 
-                <p className='simple-organiser-connection' role='status'>Connection: {delegationStatusLabel}</p>
                 <details className='simple-delegate-section simple-organiser-disclosure'>
                   <summary>Connection details</summary>
+                  {isProxyBuildPage && !guardianFailed ? statusNotice : null}
                   <div className='simple-delegate-status-grid'>
                     <p className='simple-voter-note'><strong>Delegation state</strong><span className={delegationStatusLabel === "Active" ? "simple-delegate-status-value is-active" : "simple-delegate-status-value"}>{delegationStatusLabel}</span></p>
                     <p className='simple-voter-note'><strong>Guardian npub</strong><span>{selectedWorkerStatus?.workerNpub || activeWorkerDelegation?.workerNpub || "Not selected"}</span></p>
+                    <p className='simple-voter-note'><strong>Guardian version</strong><span>{selectedWorkerStatus?.workerVersion || 'Not reported'}</span></p>
                     <p className='simple-voter-note'><strong>Last heartbeat</strong><span>{formatWorkerTime(selectedWorkerStatus?.heartbeatAt, "Not seen")}</span></p>
-                    {workerStatusNotice ? <p className='simple-voter-note' role='status'>{workerStatusNotice}</p> : null}
                     <p className='simple-voter-note'><strong>Last blind issuance</strong><span>{formatWorkerTime(selectedWorkerStatus?.lastBlindIssuanceAt, "Not reported")}</span></p>
                     <p className='simple-voter-note'><strong>Last vote verification</strong><span>{formatWorkerTime(selectedWorkerStatus?.lastVoteVerificationAt, "Not reported")}</span></p>
                     <p className='simple-voter-note'><strong>Last decision publish</strong><span>{formatWorkerTime(selectedWorkerStatus?.lastDecisionPublishAt, "Not reported")}</span></p>
@@ -6475,13 +6474,14 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                       icon='delete'
                       className='simple-voter-secondary'
                       onPress={() => void revokeWorkerDelegation()}
-                      isDisabled={!activeWorkerDelegation}
+                      isDisabled={configuringGuardian || !activeWorkerDelegation}
                     >
                       Revoke delegation
                     </UiButton>
                     <UiButton
                       icon='refresh'
                       className='simple-voter-secondary'
+                      isDisabled={configuringGuardian}
                       onPress={() => void resetIssuerToBrowserOnly()}
                     >
                       Reset issuer to Browser only

@@ -47,7 +47,7 @@ use std::io::{Read, Write};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{mpsc, Mutex, Semaphore};
+use tokio::sync::{mpsc, Mutex, Notify, Semaphore};
 use tokio::task::JoinHandle;
 use tokio::time::{interval, sleep, timeout};
 use tracing::{debug, error, info, warn};
@@ -2598,6 +2598,7 @@ fn forget_deferred_blind_request(election: &mut ElectionRuntimeState, request_id
 #[derive(Clone)]
 struct WorkerRuntime {
     config: WorkerConfig,
+    heartbeat_wake: Arc<Notify>,
     client: Client,
     worker_pubkey: PublicKey,
     worker_npub: String,
@@ -2806,6 +2807,7 @@ async fn main() -> Result<()> {
         coordinator_pubkey,
         store,
         state: Arc::new(Mutex::new(persistent)),
+        heartbeat_wake: Arc::new(Notify::new()),
         relay_backoff: Arc::new(Mutex::new(HashMap::new())),
         completion_in_flight: Arc::new(Mutex::new(HashSet::new())),
         queued_control_event_ids: Arc::new(Mutex::new(HashSet::new())),
@@ -2860,7 +2862,10 @@ fn spawn_heartbeat_task(runtime: WorkerRuntime) -> JoinHandle<()> {
             if let Err(error) = runtime.send_status_heartbeat().await {
                 warn!("status heartbeat failed: {error}");
             }
-            sleep(Duration::from_secs(runtime.config.heartbeat_seconds)).await;
+            tokio::select! {
+                _ = sleep(Duration::from_secs(runtime.config.heartbeat_seconds)) => {}
+                _ = runtime.heartbeat_wake.notified() => {}
+            }
         }
     })
 }
@@ -5556,6 +5561,7 @@ impl WorkerRuntime {
         if election.delegation_id != snapshot.delegation_id {
             return Ok(());
         }
+        let had_work = election_has_pending_worker_activity(election);
         if !apply_worker_election_config(election, &snapshot) {
             info!(
                 "worker election config ignored as stale replay or empty no-eligibility config: election_id={}, delegation_id={}, incoming_config_version={}, current_config_version={}, incoming_expected_invitee_count={:?}, current_expected_invitee_count={:?}",
@@ -5568,8 +5574,13 @@ impl WorkerRuntime {
             );
             return Ok(());
         }
+        let became_active = !had_work && election_has_pending_worker_activity(election);
         self.store.save(&state)?;
         drop(state);
+        // Signal the existing sender, never start a second send per roster update.
+        if became_active {
+            self.heartbeat_wake.notify_one();
+        }
         info!(
             "worker election config applied: election_id={}, delegation_id={}, config_version={}, expected_invitee_count={:?}, whitelist_count={}, proxy_voter_count={}, ballot_group_count={}, has_blind_signing_key={}, has_definition_reference={}, has_legacy_definition={}",
             snapshot.election_id,
@@ -6716,6 +6727,7 @@ mod tests {
             coordinator_pubkey: coordinator_keys.public_key(),
             store,
             state: Arc::new(Mutex::new(state)),
+            heartbeat_wake: Arc::new(Notify::new()),
             relay_backoff: Arc::new(Mutex::new(HashMap::new())),
             completion_in_flight: Arc::new(Mutex::new(HashSet::new())),
             queued_control_event_ids: Arc::new(Mutex::new(HashSet::new())),
@@ -9526,6 +9538,29 @@ mod tests {
             submission.answers = vec![answer];
             assert!(!submission_answers_authorized_for_proofs(&election, &submission));
         }
+    }
+
+    #[tokio::test]
+    async fn first_work_wakes_heartbeat_but_replays_and_roster_edits_do_not() {
+        let mut election = active_public_submission_election();
+        election.expected_invitee_count = Some(0);
+        let mut state = WorkerPersistentState::default();
+        state.elections.insert(election.election_id.clone(), election.clone());
+        let (runtime, dir) = test_runtime_with_state(&Keys::generate(), state);
+        let mut config: WorkerElectionConfigSnapshot = serde_json::from_value(json!({
+            "type": "worker_election_config", "schemaVersion": 1, "configVersion": 1,
+            "coordinatorNpub": runtime.config.coordinator_npub, "workerNpub": runtime.worker_npub,
+            "electionId": election.election_id, "delegationId": election.delegation_id,
+            "definition": election.definition, "expectedInviteeCount": 1, "sentAt": now_iso()
+        })).unwrap();
+        runtime.apply_election_config(config.clone()).await.unwrap();
+        timeout(Duration::from_secs(1), runtime.heartbeat_wake.notified()).await.unwrap();
+        runtime.apply_election_config(config.clone()).await.unwrap();
+        config.config_version += 1;
+        config.expected_invitee_count = Some(2);
+        runtime.apply_election_config(config).await.unwrap();
+        assert!(timeout(Duration::from_millis(10), runtime.heartbeat_wake.notified()).await.is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

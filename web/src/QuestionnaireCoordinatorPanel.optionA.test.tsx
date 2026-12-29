@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19 } from "nostr-tools";
 import { QUESTIONNAIRE_DEFINITION_KIND } from "./questionnaireNostr";
 
@@ -36,6 +36,8 @@ vi.mock("./sharedNostrPool", () => ({
   }),
 }));
 
+vi.mock("./clipboard", () => ({ tryWriteClipboard: vi.fn().mockResolvedValue(true) }));
+
 vi.mock("./questionnaireWorkerDelegation", async () => {
   const actual = await vi.importActual<typeof import("./questionnaireWorkerDelegation")>("./questionnaireWorkerDelegation");
   return {
@@ -60,6 +62,7 @@ vi.mock("./questionnaireOptionABlindDm", async () => {
   const actual = await vi.importActual<typeof import("./questionnaireOptionABlindDm")>("./questionnaireOptionABlindDm");
   return {
     ...actual,
+    subscribeOptionAWorkerStatusDms: vi.fn().mockReturnValue(() => undefined),
     fetchOptionAWorkerStatusDms: vi.fn().mockResolvedValue([]),
     fetchOptionAWorkerStatusDmsWithNsec: vi.fn().mockResolvedValue([]),
     subscribePrivateQueueProgressDmsWithNsec: vi.fn().mockReturnValue({ close: vi.fn() }),
@@ -89,7 +92,7 @@ import { loadCoordinatorState, loadElectionSummary, saveCoordinatorState, upsert
 import { readCachedQuestionnaireDefinitionReference, storeCachedQuestionnaireDefinition } from "./questionnaireDefinitionCache";
 import { buildSimpleNamespacedLocalStorageKey } from "./simpleLocalState";
 import { generateQuestionnaireBlindKeyPair, toQuestionnaireBlindPublicKey } from "./questionnaireBlindSignature";
-import { fetchOptionAWorkerStatusDms, fetchOptionAWorkerStatusDmsWithNsec, publishOptionAWorkerDelegationDm, publishOptionAWorkerElectionConfigDm, subscribePrivateQueueProgressDmsWithNsec } from "./questionnaireOptionABlindDm";
+import { subscribeOptionAWorkerStatusDms, fetchOptionAWorkerStatusDms, fetchOptionAWorkerStatusDmsWithNsec, publishOptionAWorkerDelegationDm, publishOptionAWorkerElectionConfigDm, subscribePrivateQueueProgressDmsWithNsec } from "./questionnaireOptionABlindDm";
 import { questionnaireDefinitionEventHash, questionnaireDefinitionHash } from "./questionnaireDefinitionReference";
 import { createWorkerDelegationCertificate, loadStoredWorkerDelegation, nextWorkerElectionConfigVersion, publishWorkerDelegationCertificate, upsertStoredWorkerDelegation, type WorkerCapability } from "./questionnaireWorkerDelegation";
 
@@ -421,7 +424,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
 
     expect(screen.getByRole("button", { name: "Copy quick start" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Confirm configuration" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByText("3. Confirm connection")).toBeTruthy();
+    expect(screen.getByText("3. Check connection")).toBeTruthy();
   });
 
   it("does not replace the generated setup account with an older proxy heartbeat", async () => {
@@ -1834,6 +1837,55 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     expect(snapshot?.expectedInviteeCount).toBe(snapshot?.whitelistNpubs?.length);
   });
 
+  it("arms Browser only on copy, retries a failed certificate and resends to a restarted Guardian", async () => {
+    const secret = generateSecretKey();
+    const coordinatorNpub = nip19.npubEncode(getPublicKey(secret));
+    const coordinatorNsec = nip19.nsecEncode(secret);
+    const questionnaireId = "q_quick_start";
+    const key = await generateQuestionnaireBlindKeyPair();
+    const definition = {
+      ...makeDefinition({ questionnaireId, title: "Quick start", coordinatorNpub }),
+      blindSigningPublicKey: toQuestionnaireBlindPublicKey(key),
+    };
+    const election = {
+      electionId: questionnaireId, title: definition.title, description: "", state: "open" as const,
+      openedAt: new Date().toISOString(), closedAt: null, coordinatorNpub, blindSigningPublicKey: definition.blindSigningPublicKey,
+    };
+    storeCachedQuestionnaireDefinition(definition);
+    upsertElectionSummary(election);
+    saveCoordinatorState({ coordinatorNpub, state: {
+      election, whitelist: {}, bearerInviteCodes: {}, pendingBlindRequests: {}, issuedBlindResponses: {},
+      receivedSubmissions: {}, acceptedNullifiers: {}, acceptanceResults: {}, blindSigningPrivateKey: key,
+      lastUpdatedAt: election.openedAt,
+    } });
+    window.localStorage.setItem(buildSimpleNamespacedLocalStorageKey("coordinator.questionnaire-draft-data.v1"),
+      JSON.stringify({ questionnaireId, title: definition.title, questions: definition.questions, delegationMode: "browser_only" }));
+    const close = vi.fn();
+    vi.mocked(subscribeOptionAWorkerStatusDms).mockReturnValue(close);
+    vi.mocked(publishWorkerDelegationCertificate).mockRejectedValueOnce(new Error("Relay unavailable"));
+    render(<QuestionnaireCoordinatorPanel view='build' buildPage='proxy' coordinatorNpub={coordinatorNpub} coordinatorNsec={coordinatorNsec} />);
+    await waitFor(() => expect(subscribeOptionAWorkerStatusDms).toHaveBeenCalled());
+    const receive = vi.mocked(subscribeOptionAWorkerStatusDms).mock.calls.at(-1)![0].onSnapshot;
+    const workerNpub = (screen.getByLabelText("Guardian npub") as HTMLInputElement).value;
+    const online = { type: "worker_status", schemaVersion: 1, state: "online", coordinatorNpub, workerNpub } as const;
+    act(() => receive({ ...online, heartbeatAt: new Date(Date.now() - 5000).toISOString() }));
+    expect(screen.getByText("Connection: Guardian online")).toBeTruthy();
+    for (const attempt of [1, 2]) {
+      fireEvent.click(await screen.findByRole("button", { name: /Copy quick start|Copied/ }));
+      expect(await screen.findByText("Connection: Waiting for Guardian…")).toBeTruthy();
+      act(() => receive({ ...online, heartbeatAt: new Date(Date.now() + 60000).toISOString() }));
+      expect(publishOptionAWorkerDelegationDm).toHaveBeenCalledTimes(attempt - 1);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      act(() => receive({ ...online, heartbeatAt: new Date().toISOString() }));
+      expect(await screen.findByText(attempt === 1 ? "Connection: Setup failed" : "Connection: Configuration sent")).toBeTruthy();
+      expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledTimes(attempt);
+      expect(publishWorkerDelegationCertificate).toHaveBeenCalledTimes(attempt);
+      expect(loadStoredWorkerDelegation(questionnaireId)?.publicationPending).toBe(attempt === 1);
+    }
+    cleanup();
+    expect(close).toHaveBeenCalled();
+  });
+
   it("synchronises a complete config when the selected active proxy appears without republishing its delegation", async () => {
     const coordinatorSecret = generateSecretKey();
     const coordinatorNpub = nip19.npubEncode(getPublicKey(coordinatorSecret));
@@ -1915,7 +1967,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       buildSimpleNamespacedLocalStorageKey("coordinator.worker-credentials.v1"),
       JSON.stringify({ [coordinatorNpub]: { nsec: workerNsec, npub: workerNpub } }),
     );
-    vi.mocked(fetchOptionAWorkerStatusDmsWithNsec).mockResolvedValue([{
+    const heartbeat = {
       type: "worker_status",
       schemaVersion: 1,
       workerNpub,
@@ -1925,13 +1977,22 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       delegationId: activeDelegation.delegationId,
       delegationState: "active",
       activeElectionId: questionnaireId,
-    }]);
+    } as const;
+    vi.mocked(fetchOptionAWorkerStatusDmsWithNsec).mockResolvedValue([heartbeat]).mockResolvedValueOnce([]);
 
     render(<QuestionnaireCoordinatorPanel view='build' buildPage='proxy' coordinatorNpub={coordinatorNpub} coordinatorNsec={coordinatorNsec} />);
 
+    await waitFor(() => expect(subscribeOptionAWorkerStatusDms).toHaveBeenCalled());
+    const receive = vi.mocked(subscribeOptionAWorkerStatusDms).mock.calls.at(-1)![0].onSnapshot;
+    act(() => receive({ ...heartbeat, activeElectionId: "another-round", heartbeatAt: new Date(Date.now() - 5000).toISOString() }));
     await waitFor(() => {
       expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledTimes(1);
     });
+    expect(await screen.findByText(/Connection: Waiting for round confirmation/)).toBeTruthy();
+    act(() => receive(heartbeat));
+    expect(await screen.findByText("Connection: Active")).toBeTruthy();
+    act(() => receive({ ...heartbeat, state: "online", heartbeatAt: new Date(Date.now() - 3000).toISOString() }));
+    expect(screen.getByText("Connection: Active")).toBeTruthy();
     expect(publishWorkerDelegationCertificate).not.toHaveBeenCalled();
     expect(publishOptionAWorkerDelegationDm).not.toHaveBeenCalled();
     expect(vi.mocked(publishOptionAWorkerElectionConfigDm).mock.calls[0]?.[0]?.snapshot).toMatchObject({

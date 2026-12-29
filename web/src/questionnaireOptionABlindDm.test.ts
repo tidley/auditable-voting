@@ -9,6 +9,7 @@ import {
   fetchOptionABlindIssuanceDms,
   fetchOptionABlindIssuanceDmsWithNsec,
   fetchOptionABlindRequestDmsWithNsec,
+  fetchOptionAWorkerStatusDmsWithNsec,
   fetchOptionAParticipantStatusDms,
   fetchOptionAParticipantStatusDmsWithNsec,
   parseOptionADmEnvelopeContent,
@@ -175,6 +176,23 @@ describe("questionnaireOptionABlindDm", () => {
     publish.mockReset();
     queueNostrPublish.mockReset();
     publishToRelaysStaggered.mockReset();
+  });
+
+  it("accepts Guardian status only from the claimed worker", async () => {
+    const owner = generateSecretKey();
+    const worker = generateSecretKey();
+    const publicKey = getPublicKey(owner);
+    const coordinatorNpub = nip19.npubEncode(publicKey);
+    const snapshot = {
+      type: "worker_status", schemaVersion: 1, state: "online", coordinatorNpub,
+      workerNpub: nip19.npubEncode(getPublicKey(worker)), heartbeatAt: new Date().toISOString(),
+    };
+    const wrap = (sender: Uint8Array) => nip17.wrapEvent(sender, { publicKey }, JSON.stringify(snapshot));
+    const options = { coordinatorNpub, nsec: nip19.nsecEncode(owner) };
+    querySync.mockResolvedValue([wrap(generateSecretKey())]);
+    expect(await fetchOptionAWorkerStatusDmsWithNsec(options)).toEqual([]);
+    querySync.mockResolvedValue([wrap(worker)]);
+    expect(await fetchOptionAWorkerStatusDmsWithNsec(options)).toEqual([snapshot]);
   });
 
   it("publishes a blind request DM as gift-wrapped event", async () => {
