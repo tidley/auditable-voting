@@ -1,3 +1,4 @@
+import { useTSafe } from "./i18n/LanguageContext";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { QuestionnaireDefinition } from "./questionnaireProtocol";
 import { buildPaperBallotDocument } from './paperBallotDocument';
@@ -27,6 +28,7 @@ export default function PaperBallotCoordinatorPanel(props: {
   runtime: QuestionnaireOptionACoordinatorRuntime | null;
   onAdmissionsChanged?: () => void;
 }) {
+  const t = useTSafe();
   const [masterlistNumbers, setMasterlistNumbers] = useState("");
   const [createdAt] = useState(Date.now);
   const [customExpiry, setExpiresAt] = useState<string>();
@@ -56,34 +58,34 @@ export default function PaperBallotCoordinatorPanel(props: {
   async function generate() {
     if (generating.current) return;
     if (!props.runtime || !props.definition || props.definition.questionnaireId !== props.electionId) {
-      setStatus("Open the questionnaire before generating admission codes.");
+      setStatus(t("paperBefore"));
       return;
     }
     const expiry = paperBallotExpiryToIsoUtc(expiresAt);
     const expiryMs = Date.parse(expiry);
     if (!total) {
-      setStatus("Enter at least one master-list number.");
+      setStatus(t("paperNeedNumber"));
       return;
     }
     if (!fresh.length) {
-      setStatus("Codes already generated. Open the existing ballots below.");
+      setStatus(t("paperExisting"));
       return;
     }
     if (!Number.isFinite(expiryMs) || expiryMs <= Date.now()) {
-      setStatus("Code expiry must be in the future.");
+      setStatus(t("paperFuture"));
       return;
     }
     if (expiryMs <= props.definition.openAt * 1000) {
-      setStatus("Set code expiry after voting opens.");
+      setStatus(t("paperAfter"));
       return;
     }
     if (expiryMs > props.definition.closeAt * 1000) {
-      setStatus("Set expiry within voting hours.");
+      setStatus(t("paperWithin"));
       return;
     }
     generating.current = true;
     setBusy(true);
-    setStatus("Preparing ballots…");
+    setStatus(t("paperPreparing"));
     try {
       const next = await createPaperBallotAdmissionSheet({
         electionId: props.electionId,
@@ -91,7 +93,7 @@ export default function PaperBallotCoordinatorPanel(props: {
         expiresAt: expiry,
       });
       if (!next.length) {
-        setStatus("Enter one or more master-list numbers and a valid future expiry time.");
+        setStatus(t("paperInputs"));
         return;
       }
       const batch = [...sheet, ...next];
@@ -102,47 +104,47 @@ export default function PaperBallotCoordinatorPanel(props: {
       props.runtime.addPaperBallotAdmissions(next.map((entry) => entry.admission));
       setPrintFile(file);
       setSheet(batch);
-      setStatus(`${batch.length} ballot${batch.length === 1 ? "" : "s"} ready. The file contains the whole batch.`);
+      setStatus(`${batch.length} ${t(batch.length === 1 ? "paperReady" : "paperSeveralReady")}`);
       props.onAdmissionsChanged?.();
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not generate printed admission codes.");
+      setStatus(error instanceof Error ? error.message : t("paperError"));
     } finally {
       generating.current = false;
       setBusy(false);
     }
   }
 
-  return <section className='simple-settings-card' aria-label='Printed admission codes'>
-    <h3 className='simple-voter-question'>Printed admission codes</h3>
-    <p className='simple-voter-note'>One private ballot per voter. Submit online.</p>
-    <p className='simple-voter-note'>Print before leaving. New codes do not cancel old ones.</p>
+  return <section className='simple-settings-card' aria-label={t("paperPrinted")}>
+    <h3 className='simple-voter-question'>{t("paperPrinted")}</h3>
+    <p className='simple-voter-note'>{t("paperOne")}</p>
+    <p className='simple-voter-note'>{t("paperPrint")}</p>
     <details className='simple-organiser-disclosure'>
-      <summary>Code storage and expiry</summary>
-      <p className='simple-voter-note'>Do not repeat a roster. Only this batch is checked. Reloading loses the print file, not the codes’ validity.</p>
+      <summary>{t("paperExpiryInfo")}</summary>
+      <p className='simple-voter-note'>{t("paperPrivacy")}</p>
     </details>
-    <p className='simple-voter-note'>One number per line or separated by commas.</p>
+    <p className='simple-voter-note'>{t("paperNumbers")}</p>
     <UiTextArea
-      label='Master-list numbers'
+      label={t("paperList")}
       textAreaClassName='simple-voter-input'
       isDisabled={busy}
       textAreaProps={{ value: masterlistNumbers, rows: 3, placeholder: "ML-001\nML-002", onChange: (event) => { setMasterlistNumbers(event.target.value); setStatus(""); } }}
     />
     {(fresh.length > 0 || (total > 0 && !status)) && <p className='simple-voter-note' aria-live='polite'>
-      {fresh.length} new voter{fresh.length === 1 ? '' : 's'}{skipped ? ` · ${skipped} duplicate${skipped === 1 ? '' : 's'} skipped` : ''}
+      {fresh.length} {t(fresh.length === 1 ? "paperNew" : "paperNewMany")}{skipped ? ` · ${skipped} ${t(skipped === 1 ? "paperDuplicate" : "paperDuplicates")}` : ''}
     </p>}
-    <UiDateTimeField isDisabled={busy} label='Code expiry' value={expiresAt} onChange={setExpiresAt} />
-    <p className='simple-voter-note'>Local time. Printed in UTC.</p>
+    <UiDateTimeField isDisabled={busy} label={t("paperExpiry")} value={expiresAt} onChange={setExpiresAt} />
+    <p className='simple-voter-note'>{t("paperTime")}</p>
     <div className='simple-voter-action-row simple-voter-action-row-inline'>
-      <UiButton icon='key' variant={fresh.length ? 'primary' : 'secondary'} onPress={() => void generate()} isDisabled={!props.electionId || busy}>Generate printable codes</UiButton>
+      <UiButton icon='key' variant={fresh.length ? 'primary' : 'secondary'} onPress={() => void generate()} isDisabled={!props.electionId || busy}>{t("paperGenerate")}</UiButton>
     </div>
     {status ? <p className='simple-voter-note' role='status'>{status}</p> : null}
     {printDocumentUrl && !busy ? <>
       <div className='simple-voter-action-row simple-voter-action-row-inline'>
-        <a className='av-ui-button av-ui-button-primary' href={printDocumentUrl} target='_blank' rel='noopener noreferrer'>Open printable ballots</a>
-        <a className='av-ui-button av-ui-button-secondary' href={printDocumentUrl} download={`paper-ballots-${props.electionId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 100)}.html`}>Download HTML</a>
+        <a className='av-ui-button av-ui-button-primary' href={printDocumentUrl} target='_blank' rel='noopener noreferrer'>{t("paperOpen")}</a>
+        <a className='av-ui-button av-ui-button-secondary' href={printDocumentUrl} download={`paper-ballots-${props.electionId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 100)}.html`}>{t("paperDownload")}</a>
       </div>
-      <p className='simple-voter-note'>Print or save as PDF. Hand out only each voter’s own pages.</p>
-      {!voterLink && <p className='simple-voter-note'>No public QR here. Share a voter link that works on their phones.</p>}
+      <p className='simple-voter-note'>{t("paperSave")}</p>
+      {!voterLink && <p className='simple-voter-note'>{t("paperNoLink")}</p>}
     </> : null}
   </section>;
 }

@@ -1,3 +1,4 @@
+import { useTSafe } from "./i18n/LanguageContext";
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import SimpleCollapsibleSection from './SimpleCollapsibleSection';
@@ -37,6 +38,7 @@ export default function SimpleIdentityPanel({
   localStateProtected?: boolean;
   localStateMessage?: string | null;
 }) {
+  const t = useTSafe();
   const [copied, setCopied] = useState(false);
   const [qrSrc, setQrSrc] = useState<string | null>(null);
   const [qrExpanded, setQrExpanded] = useState(false);
@@ -137,18 +139,18 @@ export default function SimpleIdentityPanel({
         </div>
         <div className='simple-identity-fields'>
           <div className='simple-identity-field'>
-            <div className='simple-identity-label'>Public key</div>
+            <div className='simple-identity-label'>{t("identityPublic")}</div>
             <code className='simple-identity-code'>{npub}</code>
             <UiButton
               icon={copied ? 'check' : 'copy'}
               className='simple-voter-secondary'
               onPress={copyNpub}
             >
-              {copied ? 'Copied' : 'Copy identity'}
+              {copied ? t("actionCopied") : t("copyId")}
             </UiButton>
           </div>
           <div className='simple-identity-field'>
-            <div className='simple-identity-label'>Private key</div>
+            <div className='simple-identity-label'>{t("guardianSecret")}</div>
             {hasLocalSecret ? (
               <div className='simple-identity-secret-row'>
                 <code className='simple-identity-code'>
@@ -159,16 +161,16 @@ export default function SimpleIdentityPanel({
                   className='simple-voter-secondary'
                   onPress={() => setShowPrivateKey((value) => !value)}
                 >
-                  {showPrivateKey ? 'Conceal' : 'Click to reveal'}
+                  {showPrivateKey ? t("conceal") : t("clickReveal")}
                 </UiButton>
               </div>
             ) : (
-              <p className='simple-voter-note'>Managed by external signer.</p>
+              <p className='simple-voter-note'>{t("externalSigner")}</p>
             )}
           </div>
           {onRestoreNsec && hasLocalSecret ? (
             <div className='simple-identity-restore'>
-              <div className='simple-identity-label'>Restore from nsec</div>
+              <div className='simple-identity-label'>{t("restoreKey")}</div>
               <div className='simple-voter-inline-field'>
                 <UiTextField
                   inputClassName='simple-voter-input simple-voter-input-inline'
@@ -193,7 +195,7 @@ export default function SimpleIdentityPanel({
                   onPress={() => onRestoreNsec(restoreNsec)}
                   isDisabled={!restoreNsec.trim()}
                 >
-                  Restore identity
+                  {t("restoreIdentity")}
                 </UiButton>
               </div>
               {restoreMessage ? (
@@ -203,25 +205,25 @@ export default function SimpleIdentityPanel({
           ) : null}
           {onLogin ? (
             <div className='simple-identity-restore'>
-              <div className='simple-identity-label'>Login</div>
+              <div className='simple-identity-label'>{t("actionLogin")}</div>
               <UiButton
                 icon='login'
                 className='simple-voter-secondary'
                 onPress={onLogin}
               >
-                Login
+                {t("actionLogin")}
               </UiButton>
             </div>
           ) : null}
           {onDownloadBackup || onRestoreBackupFile ? (
             <div className='simple-identity-restore'>
-              <div className='simple-identity-label'>Backup</div>
+              <div className='simple-identity-label'>{t("backup")}</div>
               <UiTextField
                 inputClassName='simple-voter-input'
                 inputProps={{
                   value: backupPassphrase,
                   onChange: (event) => setBackupPassphrase(event.target.value),
-                  placeholder: backupPassphraseRequired ? 'Backup passphrase' : 'Optional backup passphrase',
+                  placeholder: backupPassphraseRequired ? t("backupPassword") : t("optionalBackup"),
                   type: 'password',
                   spellCheck: false,
                   autoCapitalize: 'off',
@@ -236,12 +238,12 @@ export default function SimpleIdentityPanel({
                     onPress={() => void onDownloadBackup(backupPassphrase)}
                     isDisabled={backupPassphraseRequired && !backupPassphrase.trim()}
                   >
-                    {backupPassphraseRequired ? 'Download full backup' : 'Download backup'}
+                    {backupPassphraseRequired ? t("fullBackup") : t("downloadBackup")}
                   </UiButton>
                 ) : null}
                 {onRestoreBackupFile ? (
                   <label className='simple-voter-secondary simple-voter-file-button'>
-                    Restore full local state
+                    {t("fullRestore")}
                     <input
                       className='simple-voter-file-input'
                       type='file'
@@ -264,13 +266,13 @@ export default function SimpleIdentityPanel({
           ) : null}
           {onProtectLocalState || onDisableLocalStateProtection ? (
             <div className='simple-identity-restore'>
-              <div className='simple-identity-label'>Local state</div>
+              <div className='simple-identity-label'>{t("localState")}</div>
               <UiTextField
                 inputClassName='simple-voter-input'
                 inputProps={{
                   value: backupPassphrase,
                   onChange: (event) => setBackupPassphrase(event.target.value),
-                  placeholder: 'Passphrase to lock/unlock local state',
+                  placeholder: t("localPassword"),
                   type: 'password',
                   spellCheck: false,
                   autoCapitalize: 'off',
@@ -286,8 +288,8 @@ export default function SimpleIdentityPanel({
                     isDisabled={!backupPassphrase.trim()}
                   >
                     {localStateProtected
-                      ? 'Update passphrase'
-                      : 'Protect local state'}
+                      ? t("updatePassword")
+                      : t("protect")}
                   </UiButton>
                 ) : null}
                 {onDisableLocalStateProtection ? (
@@ -298,7 +300,7 @@ export default function SimpleIdentityPanel({
                       void onDisableLocalStateProtection(backupPassphrase)
                     }
                   >
-                    Remove protection
+                    {t("unprotect")}
                   </UiButton>
                 ) : null}
               </div>
@@ -323,7 +325,7 @@ export default function SimpleIdentityPanel({
             onPress={() => setQrExpanded(false)}
             aria-label='Close QR preview'
           >
-            Close
+            {t("actionClose")}
           </UiButton>
           <div
             className='simple-identity-qr-overlay-card'

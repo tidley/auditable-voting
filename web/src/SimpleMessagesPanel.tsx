@@ -1,3 +1,4 @@
+import { useTSafe } from "./i18n/LanguageContext";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { deriveActorDisplayId } from "./actorDisplay";
 import {
@@ -94,6 +95,7 @@ function uniqueNonEmpty(values: string[]) {
 }
 
 export default function SimpleMessagesPanel(props: SimpleMessagesPanelProps) {
+  const t = useTSafe();
   const [messages, setMessages] = useState<HelplineDmMessage[]>([]);
   const [selectedPeerNpub, setSelectedPeerNpub] = useState("");
   const [draft, setDraft] = useState("");
@@ -111,17 +113,17 @@ export default function SimpleMessagesPanel(props: SimpleMessagesPanelProps) {
       setStatus(null);
       return undefined;
     }
-    setStatus("Loading messages...");
+    setStatus(t("loadingMessages"));
     const unsubscribe = subscribeHelplineDmMessages({
       actorNsec,
       allowedPeerNpubs: voterTargetRequired ? targetNpubs : undefined,
       hideReceivedQuestionnaireInviteLinks: props.role === "voter",
       onMessages: (nextMessages) => {
         setMessages(nextMessages);
-        setStatus((current) => (current === "Loading messages..." ? null : current));
+        setStatus((current) => (current === t("loadingMessages") ? null : current));
       },
       onError: () => {
-        setStatus("Could not load messages.");
+        setStatus(t("loadMessagesError"));
       },
     });
     return unsubscribe;
@@ -174,7 +176,7 @@ export default function SimpleMessagesPanel(props: SimpleMessagesPanelProps) {
     }
     const body = draft.trim();
     setSending(true);
-    setStatus("Sending message...");
+    setStatus(t("sendingMessage"));
     try {
       const result = await sendHelplineDmMessage({
         senderNsec: actorNsec,
@@ -189,14 +191,14 @@ export default function SimpleMessagesPanel(props: SimpleMessagesPanelProps) {
           : "Message saved locally, but no relay accepted it. Check your connection and retry.",
       );
     } catch {
-      setStatus("Could not send message.");
+      setStatus(t("messageError"));
     } finally {
       setSending(false);
     }
   }
 
   return (
-    <section className='simple-messages-panel' aria-label='Messages'>
+    <section className='simple-messages-panel' aria-label={t("tabMessages")}>
       {!actorNsec ? (
         <div className='simple-messages-empty-state'>
           <p className='simple-voter-empty'>{lockedText}</p>
@@ -205,14 +207,14 @@ export default function SimpleMessagesPanel(props: SimpleMessagesPanelProps) {
         <div className='simple-messages-empty-state'>
           <p className='simple-voter-empty'>
             {status || (props.role === "voter"
-              ? "Add or open an organiser before sending a message."
-              : "No voter messages have arrived yet.")}
+              ? t("addBeforeSending")
+              : t("noMessages"))}
           </p>
         </div>
       ) : (
         <div className={`simple-messages-grid${showThreadList ? "" : " is-single-thread"}`}>
           {showThreadList ? (
-            <aside className='simple-messages-thread-list' aria-label='Conversations'>
+            <aside className='simple-messages-thread-list' aria-label={t("threads")}>
               {peerNpubs.map((peerNpub) => {
                 const latest = latestByPeer.get(peerNpub);
                 const selected = selectedPeerNpub === peerNpub;
@@ -225,7 +227,7 @@ export default function SimpleMessagesPanel(props: SimpleMessagesPanelProps) {
                   >
                     <span className='simple-messages-thread-id'>{deriveActorDisplayId(peerNpub)}</span>
                     <span className='simple-messages-thread-preview'>
-                      {latest ? previewText(latest.body) : "No messages yet"}
+                      {latest ? previewText(latest.body) : t("noMessagesYet")}
                     </span>
                     {latest ? (
                       <span className='simple-messages-thread-time'>{formatMessageTime(latest.createdAt)}</span>
@@ -236,14 +238,14 @@ export default function SimpleMessagesPanel(props: SimpleMessagesPanelProps) {
             </aside>
           ) : null}
 
-          <section className='simple-messages-chat' aria-label='Message thread'>
+          <section className='simple-messages-chat' aria-label={t("thread")}>
             <div className='simple-messages-chat-title'>
               <div>
                 <p className='simple-account-menu-kicker'>
-                  {props.role === "voter" ? "Organiser" : "Voter"}
+                  {props.role === "voter" ? t("roleOrganiser") : t("roleVoter")}
                 </p>
                 <h4 className='simple-voter-section-title'>
-                  {selectedPeerNpub ? deriveActorDisplayId(selectedPeerNpub) : "Select a thread"}
+                  {selectedPeerNpub ? deriveActorDisplayId(selectedPeerNpub) : t("selectThread")}
                 </h4>
               </div>
             </div>
@@ -260,7 +262,7 @@ export default function SimpleMessagesPanel(props: SimpleMessagesPanelProps) {
                 ))
               ) : (
                 <p className='simple-voter-empty simple-messages-empty-thread'>
-                  No messages in this thread yet.
+                  {t("threadEmpty")}
                 </p>
               )}
               <div ref={threadEndRef} />
@@ -271,7 +273,7 @@ export default function SimpleMessagesPanel(props: SimpleMessagesPanelProps) {
                 textAreaProps={{
                   value: draft,
                   rows: 4,
-                  placeholder: props.role === "voter" ? "Type a message to the organiser..." : "Type a reply...",
+                  placeholder: props.role === "voter" ? t("writeMessage") : t("reply"),
                   onChange: (event) => setDraft(event.target.value),
                   onKeyDown: (event) => {
                     if (event.key === "Enter" && !event.shiftKey) {
@@ -289,7 +291,7 @@ export default function SimpleMessagesPanel(props: SimpleMessagesPanelProps) {
                   isDisabled={!canSend}
                   onPress={() => void sendMessage()}
                 >
-                  {sending ? "Sending..." : "Send"}
+                  {sending ? t("sending") : t("send")}
                 </UiButton>
               </div>
             </div>
