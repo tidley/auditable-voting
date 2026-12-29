@@ -3546,6 +3546,11 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     return "Waiting for round confirmation…";
   }
   const delegationStatusLabel = guardianConnection();
+  const connectionTone = delegationStatusLabel === "Active" ? "active"
+    : delegationStatusLabel === "Configuration sent" ? "sent"
+    : delegationStatusLabel === "Not connected" ? "idle"
+    : ["Setup failed", "Setup incomplete", "Revoked", "Expired"].includes(delegationStatusLabel) ? "error"
+    : "pending";
   const paperWarning = selectedWorkerStatus?.workerVersion === "0.1.52"
     ? "For paper codes, use Browser only or upgrade Guardian to 0.1.53 or later." : null;
   useEffect(() => {
@@ -6430,24 +6435,25 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                       {isCopyLabelActive("worker-direct-command") ? "Copied" : "Copy quick start"}
                     </UiButton>
                   </div>
-                  <div className='simple-delegate-confirm-panel'>
+                  <div className='simple-delegate-confirm-panel' data-tone={connectionTone}>
                     <div>
                       <h4 className='simple-delegate-confirm-title'>3. Check connection</h4>
-                      <p className='simple-organiser-connection' role='status'>Connection: {delegationStatusLabel}</p>
+                      <p className='simple-organiser-connection' role='status' aria-label='Guardian connection'>{delegationStatusLabel}</p>
                       <p className='simple-voter-note'>{!selectedQuestionnaireIsKnownPublished ? 'Go live before connecting.'
                         : delegationStatusLabel === 'Active' ? 'Ready. Continue to Voters.'
-                        : delegationStatusLabel === 'Configuration sent' ? 'Go to Voters. An idle Guardian becomes Active when there’s work.'
-                        : guardianFailed ? 'Check the error, then select Confirm configuration.'
+                        : delegationStatusLabel === 'Configuration sent' ? 'Add voters. Guardian becomes active when there’s work.'
+                        : connectionTone === 'idle' ? 'Select Copy quick start. Run the command on your Guardian.'
+                        : connectionTone === 'error' ? 'Check the details before retrying.'
                         : configuringGuardian ? 'Keep this tab open.'
                         : quickStartAt && workerStatusNow - quickStartAt > 30000 ? 'Check the terminal and relays. Use Confirm configuration to retry.'
-                        : 'Wait for Configuration sent or Active. Use Confirm configuration to retry.'}</p>
+                        : 'Keep the command running and this tab open.'}</p>
                       {paperWarning ? <p className='simple-voter-note'>{paperWarning}</p> : null}
                       {isProxyBuildPage && guardianFailed ? statusNotice : null}
                       {workerStatusNotice ? <p className='simple-voter-note' role='status'>{workerStatusNotice}</p> : null}
                     </div>
                     <UiButton
                       icon='check'
-                      className='simple-voter-primary simple-voter-primary-wide simple-delegate-confirm-button'
+                      className='simple-voter-secondary simple-delegate-confirm-button'
                       isDisabled={configuringGuardian}
                       onPress={() => void confirmGuardian(true)}
                     >

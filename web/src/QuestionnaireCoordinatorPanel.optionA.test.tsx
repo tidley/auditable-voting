@@ -1869,15 +1869,18 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     const workerNpub = (screen.getByLabelText("Guardian npub") as HTMLInputElement).value;
     const online = { type: "worker_status", schemaVersion: 1, state: "online", coordinatorNpub, workerNpub } as const;
     act(() => receive({ ...online, heartbeatAt: new Date(Date.now() - 5000).toISOString() }));
-    expect(screen.getByText("Connection: Guardian online")).toBeTruthy();
+    const connection = screen.getByRole("status", { name: "Guardian connection" });
+    expect(connection.textContent).toBe("Guardian online");
     for (const attempt of [1, 2]) {
       fireEvent.click(await screen.findByRole("button", { name: /Copy quick start|Copied/ }));
-      expect(await screen.findByText("Connection: Waiting for Guardian…")).toBeTruthy();
+      await waitFor(() => expect(connection.textContent).toBe("Waiting for Guardian…"));
+      expect(connection.closest("[data-tone]")?.getAttribute("data-tone")).toBe("pending");
       act(() => receive({ ...online, heartbeatAt: new Date(Date.now() + 60000).toISOString() }));
       expect(publishOptionAWorkerDelegationDm).toHaveBeenCalledTimes(attempt - 1);
       await new Promise((resolve) => setTimeout(resolve, 5));
       act(() => receive({ ...online, heartbeatAt: new Date().toISOString() }));
-      expect(await screen.findByText(attempt === 1 ? "Connection: Setup failed" : "Connection: Configuration sent")).toBeTruthy();
+      await waitFor(() => expect(connection.textContent).toBe(attempt === 1 ? "Setup failed" : "Configuration sent"));
+      expect(connection.closest("[data-tone]")?.getAttribute("data-tone")).toBe(attempt === 1 ? "error" : "sent");
       expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledTimes(attempt);
       expect(publishWorkerDelegationCertificate).toHaveBeenCalledTimes(attempt);
       expect(loadStoredWorkerDelegation(questionnaireId)?.publicationPending).toBe(attempt === 1);
@@ -1988,11 +1991,13 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     await waitFor(() => {
       expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledTimes(1);
     });
-    expect(await screen.findByText(/Connection: Waiting for round confirmation/)).toBeTruthy();
+    const connection = screen.getByRole("status", { name: "Guardian connection" });
+    await waitFor(() => expect(connection.textContent).toContain("Waiting for round confirmation"));
     act(() => receive(heartbeat));
-    expect(await screen.findByText("Connection: Active")).toBeTruthy();
+    await waitFor(() => expect(connection.textContent).toBe("Active"));
+    expect(connection.closest("[data-tone]")?.getAttribute("data-tone")).toBe("active");
     act(() => receive({ ...heartbeat, state: "online", heartbeatAt: new Date(Date.now() - 3000).toISOString() }));
-    expect(screen.getByText("Connection: Active")).toBeTruthy();
+    expect(connection.textContent).toBe("Active");
     expect(publishWorkerDelegationCertificate).not.toHaveBeenCalled();
     expect(publishOptionAWorkerDelegationDm).not.toHaveBeenCalled();
     expect(vi.mocked(publishOptionAWorkerElectionConfigDm).mock.calls[0]?.[0]?.snapshot).toMatchObject({
