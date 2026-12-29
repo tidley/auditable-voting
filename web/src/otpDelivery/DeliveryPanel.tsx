@@ -1,4 +1,4 @@
-import { useTSafe } from "../i18n/LanguageContext";
+import { useLocaleSafe, useTSafe } from "../i18n/LanguageContext";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { QuestionnaireDefinition } from "../questionnaireProtocol";
 import type { QuestionnaireOptionACoordinatorRuntime } from "../questionnaireOptionARuntime";
@@ -122,6 +122,7 @@ export function emailVoterUrl(voterUrl: string): string {
 
 export default function DeliveryPanel(props: DeliveryPanelProps) {
   const t = useTSafe();
+  const { locale } = useLocaleSafe();
   const hostedOrigin = typeof window !== "undefined"
     && !["localhost", "127.0.0.1", "::1", "[::1]"].includes(window.location.hostname);
   const [rows, setRows] = useState<DraftResident[]>([]);
@@ -364,7 +365,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   async function sendEmails() {
     if (sending) return;
     if (issuerReadiness.level === "red") {
-      setStatus(`Cannot send email: ${issuerReadiness.title}. ${issuerReadiness.detail}`);
+      setStatus(`${t("issuerBlocked")} ${issuerReadiness.title}. ${issuerReadiness.detail}`);
       return;
     }
     if (!voterLinkReady) {
@@ -512,7 +513,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   const effectiveVoterUrl = deliveryBundle?.voteUrl || props.voterUrl;
   const voterLinkLoopback = isLoopbackVoterUrl(effectiveVoterUrl);
   const voterLinkReady = !voterLinkLoopback || sameMachineTest;
-  const issuerReadiness = deriveIssuerReadiness(props.issuerStatus);
+  const issuerReadiness = deriveIssuerReadiness(props.issuerStatus, Date.now(), locale);
   const canSend = issuerReadiness.level !== "red"
     && voterLinkReady
     && senderCheck === "available"
@@ -597,7 +598,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         <strong>{t("voterLinkLabel")}</strong>{" "}
         {voterLinkLoopback
           ? <>{t("loopbackOnly")} <label><input type="checkbox" checked={sameMachineTest} onChange={(event) => setSameMachineTest(event.target.checked)} /> {t("sameMachine")}</label></>
-          : effectiveVoterUrl ? `Public: ${effectiveVoterUrl}` : "Missing voter URL."}
+          : effectiveVoterUrl ? `${t("publicLink")} ${effectiveVoterUrl}` : t("missingLink")}
       </p>
       <p><strong>{t("issuerLabel")}</strong> {issuerReadiness.title}. {issuerReadiness.detail}</p>
       {issuerReadiness.level === "red" && props.onSwitchToBrowserOnly ? (

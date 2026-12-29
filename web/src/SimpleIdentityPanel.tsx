@@ -154,7 +154,7 @@ export default function SimpleIdentityPanel({
             {hasLocalSecret ? (
               <div className='simple-identity-secret-row'>
                 <code className='simple-identity-code'>
-                  {showPrivateKey ? nsec : 'Hidden'}
+                  {showPrivateKey ? nsec : t("identityHidden")}
                 </code>
                 <UiButton
                   icon={showPrivateKey ? 'view' : 'key'}

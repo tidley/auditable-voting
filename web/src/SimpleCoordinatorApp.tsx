@@ -9294,7 +9294,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
 	                          id: 'coordinator-add-voter-npub',
 	                          'aria-label': t("voterNpub"),
 	                          value: admittedVoterDraftNpub,
-	                          placeholder: 'npub1... or nostr:nprofile1...',
+	                          placeholder: t("npubPrompt"),
 	                          onChange: (event) => setAdmittedVoterDraftNpub(event.target.value),
 	                          onKeyDown: (event) => {
 	                            if (event.key === "Enter") {

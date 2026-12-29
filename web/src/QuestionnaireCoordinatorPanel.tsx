@@ -3860,12 +3860,14 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
   const questionnaireOptionLabel = (id: string) => {
     const selectedId = questionnaireId.trim();
     const selectedPublishedTitle = activePublishedDefinition?.questionnaireId === selectedId
-      ? resolveLocalised(activePublishedDefinition.title, "en").trim()
+      ? resolveLocalised(activePublishedDefinition.title, locale).trim()
       : "";
     const selectedDraftTitle = view === "build" && id === selectedId
-      ? resolveLocalised(title, "en").trim()
+      ? resolveLocalised(title, locale).trim()
       : "";
-    const availableTitle = availableQuestionnaireTitles[id]?.trim() ?? "";
+    const savedTitle = availableQuestionnaireTitles[id]?.trim() ?? "";
+    const availableTitle = id === selectedId && !selectedQuestionnaireIsKnownPublished && savedTitle === "Should the proposal pass?"
+      ? t("samplePrompt") : savedTitle;
     if (view === "build" && id === selectedId) {
       const liveBuildTitle = selectedQuestionnaireIsKnownPublished
         ? selectedPublishedTitle || availableTitle || selectedDraftTitle
@@ -5593,11 +5595,11 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           showSubmittedVotes={false}
           coordinatorLabel={dashboardCoordinatorIdentity.label}
           coordinatorText={dashboardCoordinatorIdentity.text}
-          publishedAtLabel='Published'
+          publishedAtLabel={t("statusPublished")}
           publishedAtTime={activePublishedDefinition?.createdAt ?? null}
           actions={props.onOpenObserver ? (
             <UiButton icon='view' className='simple-voter-secondary' onPress={props.onOpenObserver}>
-              Open observer
+              {t("openObserver")}
             </UiButton>
           ) : null}
           emptyQuestionSummaryText={t("noQuestionsYet")}
@@ -5997,7 +5999,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                         const yesValue = requiredAnswer.answerType === "yes_no" ? requiredAnswer.value : true;
                         return (
                           <div className='simple-questionnaire-conditional-answer' role='radiogroup' aria-label={`Question ${label} required answer`}>
-                            <span className='simple-voter-note'>Show when the answer is</span>
+                            <span className='simple-voter-note'>{t("showAnswer")}</span>
                             <label className='simple-questionnaire-conditional-radio'>
                               <input
                                 type='radio'
@@ -6036,7 +6038,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                         const selectedIds = requiredAnswer.answerType === "multiple_choice" ? requiredAnswer.selectedOptionIds : [];
                         return (
                           <div className='simple-questionnaire-conditional-options'>
-                            <p className='simple-voter-note'>{depQuestion.multiSelect ? "Show when all selected answers below are chosen." : "Show when this answer is chosen."}</p>
+                            <p className='simple-voter-note'>{t(depQuestion.multiSelect ? "showAll" : "showChosen")}</p>
                             {depQuestion.options.map((opt) => (
                               <label key={opt.optionId} className='simple-questionnaire-conditional-checkbox'>
                                 <input

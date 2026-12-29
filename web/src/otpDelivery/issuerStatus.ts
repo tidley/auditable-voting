@@ -1,3 +1,6 @@
+import { t } from "../i18n/uiStrings";
+import type { SupportedLocale } from "../i18n/types";
+
 export type IssuerMode = "browser_only" | "delegated_worker";
 
 export interface IssuerStatus {
@@ -19,12 +22,12 @@ export interface IssuerReadiness {
 
 export const ISSUER_HEARTBEAT_STALE_MS = 5 * 60 * 1000;
 
-export function deriveIssuerReadiness(status: IssuerStatus | null | undefined, nowMs = Date.now()): IssuerReadiness {
+export function deriveIssuerReadiness(status: IssuerStatus | null | undefined, nowMs = Date.now(), locale: SupportedLocale = "en"): IssuerReadiness {
   if (!status) {
     return {
       level: "amber",
-      title: "Issuer status unavailable",
-      detail: "Open Guardian to confirm Browser only or a live Guardian before sending.",
+      title: t("issuerUnknown", locale),
+      detail: t("issuerVerify", locale),
     };
   }
   const summaryIssuerNpub = status.summaryIssuerNpub?.trim() ?? "";
@@ -33,56 +36,56 @@ export function deriveIssuerReadiness(status: IssuerStatus | null | undefined, n
     if (summaryIssuerNpub) {
       return {
         level: "red",
-        title: "Active Guardian still routes voters",
-        detail: "The election summary still points to a Guardian. Open Guardian and click Revoke delegation before using Browser only.",
+        title: t("issuerRoutes", locale),
+        detail: t("issuerRevoke", locale),
       };
     }
     return {
       level: "amber",
-      title: "Browser only",
-      detail: "Keep this coordinator tab open while voters request ballots. Closing it stops credential issuance.",
+      title: t("browserOnly", locale),
+      detail: t("issuerKeepTab", locale),
     };
   }
   if (!status.delegationId || !workerNpub) {
     return {
       level: "red",
-      title: "Guardian mode has no active delegation",
-      detail: "Open Guardian and confirm a live Guardian, or switch to Browser only.",
+      title: t("issuerInactive", locale),
+      detail: t("issuerSwitch", locale),
     };
   }
   if (summaryIssuerNpub && summaryIssuerNpub !== workerNpub) {
     return {
       level: "red",
-      title: "Guardian routing mismatch",
-      detail: "The election summary points to a different Guardian. Revoke and reconfirm the live Guardian.",
+      title: t("issuerMismatch", locale),
+      detail: t("issuerWrong", locale),
     };
   }
   const heartbeatMs = Date.parse(status.heartbeatAt ?? "");
   if (!Number.isFinite(heartbeatMs)) {
     return {
       level: "red",
-      title: "Guardian has no heartbeat",
-      detail: "The Guardian is not reporting. Confirm the live Guardian in Guardian → Connection details, or switch to Browser only.",
+      title: t("issuerMissing", locale),
+      detail: t("issuerCheck", locale),
     };
   }
   if (nowMs - heartbeatMs > ISSUER_HEARTBEAT_STALE_MS) {
     return {
       level: "red",
-      title: "Guardian heartbeat is stale",
-      detail: "The Guardian has not reported recently. Confirm it is running, or switch to Browser only.",
+      title: t("issuerStale", locale),
+      detail: t("issuerRestart", locale),
     };
   }
   if (status.roundConfirmed === false) {
     return {
       level: "amber",
-      title: "Guardian online",
-      detail: "Configuration sent. Waiting for the Guardian to confirm this round.",
+      title: t("Guardian online", locale),
+      detail: t("issuerWaiting", locale),
     };
   }
   return {
     level: "green",
-    title: "Guardian ready",
-    detail: `Heartbeat received ${new Date(heartbeatMs).toLocaleString()}.`,
+    title: t("issuerReady", locale),
+    detail: t("heartbeatReceived", locale).replace("{time}", new Date(heartbeatMs).toLocaleString(locale)),
   };
 }
 

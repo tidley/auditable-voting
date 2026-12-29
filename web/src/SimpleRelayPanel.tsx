@@ -14,11 +14,12 @@ import { UiButton, UiSwitch, UiTextField } from './ui/DesignLayer';
 
 type RelayStrength = 'checking' | 'strong' | 'fair' | 'weak' | 'offline';
 
+const relayLabels = { checking: "relayChecking", strong: "relayGood", fair: "relayOkay", weak: "relaySlow", offline: "relayOffline" } as const;
+
 type RelayProbe = {
   relay: string;
   strength: RelayStrength;
   latencyMs?: number;
-  detail: string;
 };
 
 const RELAY_PROBE_TIMEOUT_MS = 10000;
@@ -92,8 +93,6 @@ async function attemptRelayProbe(relay: string): Promise<RelayProbe> {
     relay,
     strength,
     latencyMs,
-    detail:
-      strength === 'strong' ? 'Good' : strength === 'fair' ? 'Okay' : 'Slow',
   };
 }
 
@@ -118,7 +117,6 @@ async function probeRelay(relay: string): Promise<RelayProbe> {
   return {
     relay,
     strength: 'offline',
-    detail: 'Offline',
   };
 }
 
@@ -146,11 +144,11 @@ function RelayProbeList({
   probesByRelay: Map<string, RelayProbe>;
   renderRelayAction?: (relay: string) => ReactNode;
 }) {
+  const t = useTSafe();
   const probes = useMemo(
     () => relays.map((relay) => probesByRelay.get(relay) ?? ({
       relay,
       strength: 'checking' as const,
-      detail: 'Checking',
     })),
     [probesByRelay, relays],
   );
@@ -163,7 +161,7 @@ function RelayProbeList({
           <li key={probe.relay} className='simple-relay-item'>
             <code className='simple-relay-url'>{probe.relay}</code>
             <span className={`simple-relay-status is-${probe.strength}`}>
-              {probe.detail}
+              {t(relayLabels[probe.strength])}
               {probe.latencyMs ? ` · ${probe.latencyMs} ms` : ''}
             </span>
             {renderRelayAction ? renderRelayAction(probe.relay) : null}
@@ -230,7 +228,6 @@ export default function SimpleRelayPanel({
     setProbesByRelay(new Map(allDisplayedRelays.map((relay) => [relay, {
       relay,
       strength: 'checking',
-      detail: 'Checking',
     }])));
 
     void probeRelaysInBatches(allDisplayedRelays, (probe) => {
@@ -279,7 +276,7 @@ export default function SimpleRelayPanel({
   return (
     <SimpleCollapsibleSection
       title={t("relaysLabel")}
-      titleToggleLabel={standalone ? undefined : 'Relays'}
+      titleToggleLabel={standalone ? undefined : t("relaysLabel")}
       defaultCollapsed={!standalone}
       renderWhenExpanded={!standalone}
       expandSignal={expandSignal}
@@ -377,7 +374,7 @@ export default function SimpleRelayPanel({
         )}
       </div>
       <RelayProbeList title={t("relayPublic")} relays={publicRelays} probesByRelay={probesByRelay} />
-      <RelayProbeList title='DM relays' relays={dmRelays} probesByRelay={probesByRelay} />
+      <RelayProbeList title={t("relayDM")} relays={dmRelays} probesByRelay={probesByRelay} />
       <RelayProbeList title={t("relayMailbox")} relays={mailboxRelays} probesByRelay={probesByRelay} />
     </SimpleCollapsibleSection>
   );

@@ -4,6 +4,11 @@ for (const theme of ['light', 'dark'] as const) {
   test(`organiser follows a quiet sequential workspace in ${theme}`, async ({ page }) => {
     await page.routeWebSocket(/.*/, socket => socket.close());
     await page.addInitScript(theme => localStorage.setItem('av-theme', theme), theme);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async (text: string) => { document.body.dataset.keyCopied = String(text.startsWith('nsec1')); },
+      } });
+    });
     await page.goto('/dashboard.html?role=coordinator');
     const language = page.locator('.simple-coordinator-sidebar .av-language-switcher');
     await language.selectOption('fr');
@@ -39,6 +44,9 @@ for (const theme of ['light', 'dark'] as const) {
     await account.click();
     const key = page.getByLabel('Private key', { exact: true });
     await expect(key).toHaveValue('');
+    await page.getByRole('button', { name: 'Copy private key', exact: true }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-key-copied', 'true');
+    await expect(key).toHaveValue('');
     await page.getByRole('button', { name: 'Reveal', exact: true }).click();
     await expect(key).not.toHaveValue('');
     await account.click();
@@ -62,6 +70,9 @@ for (const theme of ['light', 'dark'] as const) {
     await page.locator('summary').filter({ hasText: 'Paper ballots' }).click();
     await expect(page.getByRole('heading', { name: 'Printed admission codes', exact: true })).toBeVisible();
     await expect(page.getByText('Print before leaving. New codes do not cancel old ones.', { exact: true })).toBeVisible();
+    await language.selectOption('fr');
+    await expect(page.getByRole('heading', { name: 'Codes d’accès imprimés', exact: true })).toBeVisible();
+    await language.selectOption('en');
     for (const width of [1280, 375, 320]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
