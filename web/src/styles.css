@@ -1954,7 +1954,7 @@ code {
 
 .simple-coordinator-shell {
   width: min(100%, 1900px);
-  min-height: 100vh;
+  flex: 1 0 auto;
   margin: 0 auto;
   padding: 0;
   display: grid;
@@ -1971,7 +1971,8 @@ code {
   display: grid;
   grid-template-rows: auto auto 1fr;
   gap: 16px;
-  min-height: 100vh;
+  height: 100%;
+  max-height: 100vh;
   padding: 22px 18px;
   border-right: 1px solid var(--simple-border);
   background: var(--surface-sidebar);
@@ -2607,7 +2608,6 @@ code {
 
 .simple-coordinator-page {
   min-width: 0;
-  min-height: 100vh;
   border: 0;
   border-radius: 0;
   padding: 18px 22px 36px;
@@ -10641,8 +10641,6 @@ input.simple-paper-code-character {
     position: sticky;
     top: 0;
     z-index: 260;
-    min-height: 100vh;
-    max-height: 100vh;
     border-right: 1px solid var(--simple-border);
     border-bottom: 0;
     overflow-y: auto;
