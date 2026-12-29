@@ -33,7 +33,7 @@ function writeCache(cache: Record<string, QuestionnaireDefinition>) {
   }
 }
 
-export function storeCachedQuestionnaireDefinition(definition: QuestionnaireDefinition) {
+export function storeCachedQuestionnaireDefinition(definition: QuestionnaireDefinition, source: "published" | "draft" | "default" = "default") {
   // Preserve the signed shape, including optional translations.
   const canonicalDefinition = definition;
   const id = canonicalDefinition.questionnaireId.trim();
@@ -42,8 +42,12 @@ export function storeCachedQuestionnaireDefinition(definition: QuestionnaireDefi
   }
   const cache = readCache();
   const existing = cache[id] ?? null;
+  // Draft autosaves can be timestamped later than the event being published.
+  // Never pair that draft with the published reference used by Guardian sync.
+  if (source === "draft" && readCachedQuestionnaireDefinitionReference(id)) return existing;
   if (
-    existing
+    source !== "published"
+    && existing
     && Number.isFinite(existing.createdAt)
     && Number.isFinite(canonicalDefinition.createdAt)
     && existing.createdAt > canonicalDefinition.createdAt

@@ -90,7 +90,7 @@ vi.mock("./questionnaireOptionABlindDm", async () => {
 
 import QuestionnaireCoordinatorPanel, { checkQuestionnaireDefinitionCollision } from "./QuestionnaireCoordinatorPanel";
 import { loadCoordinatorState, loadElectionSummary, saveCoordinatorState, upsertElectionSummary } from "./questionnaireOptionAStorage";
-import { readCachedQuestionnaireDefinitionReference, storeCachedQuestionnaireDefinition } from "./questionnaireDefinitionCache";
+import { readCachedQuestionnaireDefinition, readCachedQuestionnaireDefinitionReference, storeCachedQuestionnaireDefinition } from "./questionnaireDefinitionCache";
 import { buildSimpleNamespacedLocalStorageKey } from "./simpleLocalState";
 import { generateQuestionnaireBlindKeyPair, toQuestionnaireBlindPublicKey } from "./questionnaireBlindSignature";
 import { subscribeOptionAWorkerStatusDms, fetchOptionAWorkerStatusDms, fetchOptionAWorkerStatusDmsWithNsec, publishOptionAWorkerDelegationDm, publishOptionAWorkerElectionConfigDm, subscribePrivateQueueProgressDmsWithNsec } from "./questionnaireOptionABlindDm";
@@ -2263,6 +2263,8 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     expect(configInput?.snapshot.definitionReference?.definitionEventId).toBe(publishedDefinitionEvent.id);
     expect(configInput?.snapshot.definitionReference?.definitionHash).toBe(questionnaireDefinitionEventHash(publishedDefinitionEvent.content));
     expect(configInput?.snapshot.definitionReference?.definitionHash).not.toBe(questionnaireDefinitionHash(staleCachedDefinition));
+    // Background sync must see the same published timestamps, not a newer draft.
+    expect(readCachedQuestionnaireDefinition(questionnaireId)).toEqual(configInput?.snapshot.definition);
     expect(readCachedQuestionnaireDefinitionReference(questionnaireId)).toMatchObject({
       definitionEventId: publishedDefinitionEvent.id,
       definitionHash: questionnaireDefinitionEventHash(publishedDefinitionEvent.content),
@@ -2274,7 +2276,8 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       failures: 1,
       relayResults: [],
     });
-    fireEvent.click(confirmButton);
+    // The first button unmounts while sending. Retry through the current control.
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm configuration" }));
     expect(await screen.findByText("Audit proxy configuration could not reach any relay.")).toBeTruthy();
   });
 });

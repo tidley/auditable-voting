@@ -3729,7 +3729,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       if (selectedQuestionnaireSummaryState && selectedQuestionnaireSummaryState !== "draft") {
         return;
       }
-      storeCachedQuestionnaireDefinition(builtDefinition);
+      storeCachedQuestionnaireDefinition(builtDefinition, "draft");
     }
   }, [builtDefinition, publishValidation?.valid, publishedDefinition, selectedQuestionnaireSummaryState, view]);
   const canPublishDraft = Boolean(
@@ -4295,7 +4295,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         relaySuccessCount: result.successes,
       });
       if (result.successes > 0) {
-        storeCachedQuestionnaireDefinition(definitionToPublish);
+        storeCachedQuestionnaireDefinition(definitionToPublish, "published");
         upsertElectionSummary({
           electionId: definitionToPublish.questionnaireId,
           title: resolveLocalised(definitionToPublish.title, "en"),
@@ -4883,6 +4883,9 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       })
       : null;
     if (workerDefinitionReference?.definitionEventId && workerDefinitionReference.definitionHash) {
+      if (workerConfigDefinition && (justPublishedDefinition || publishedDefinitionEntry)) {
+        storeCachedQuestionnaireDefinition(workerConfigDefinition, "published");
+      }
       storeCachedQuestionnaireDefinitionReference(workerDefinitionReference);
     }
     const summaryForWorkerConfig = loadElectionSummary(electionId);
@@ -5597,10 +5600,10 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
               Open observer
             </UiButton>
           ) : null}
-          emptyQuestionSummaryText='No question results yet.'
+          emptyQuestionSummaryText={t("noQuestionsYet")}
           emptySelectionText=''
-          emptyResponsesText='No submitted responses found for this questionnaire yet.'
-          emptyResponseSelectionText='Publish a questionnaire to inspect responses.'
+          emptyResponsesText={t("noResponsesYet")}
+          emptyResponseSelectionText={t("inspectPublish")}
         />
         </div>
 
