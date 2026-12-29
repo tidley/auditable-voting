@@ -184,7 +184,29 @@ beforeEach(() => {
     successes: 1,
     failures: 0,
   });
-  vi.mocked(fetchOptionAWorkerStatusDmsWithNsec).mockResolvedValue([]);
+  // Confirm configuration now requires a fresh heartbeat for the selected
+  // Guardian (matching the auto-confirm path), so the default fixture has to
+  // offer one. The advertised npub follows whichever account the component has
+  // selected, which lets the first poll satisfy the guard without waiting for
+  // the 25s heartbeat interval. Tests that exercise stale/offline Guardians
+  // override this mock locally.
+  vi.mocked(fetchOptionAWorkerStatusDmsWithNsec).mockImplementation(async ({ coordinatorNpub }) => {
+    const selected = (document.querySelector("#delegated-worker-npub") as HTMLInputElement | null)?.value?.trim() ?? "";
+    return [{
+      type: "worker_status",
+      schemaVersion: 1,
+      workerNpub: selected || nip19.npubEncode("5".repeat(64)),
+      coordinatorNpub: coordinatorNpub ?? "",
+      workerVersion: "0.1.37",
+      state: "active",
+      heartbeatAt: new Date().toISOString(),
+      delegationId: "delegation_live_default",
+      delegationState: "active",
+      activeElectionId: "q_live_default",
+      advertisedRelays: ["wss://relay.nostr.net"],
+      supportedCapabilities: ["issue_blind_tokens"],
+    }];
+  });
   vi.mocked(fetchOptionAWorkerStatusDms).mockResolvedValue([]);
 });
 
@@ -424,6 +446,91 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     expect(screen.getByText("3. Confirm connection")).toBeTruthy();
   });
 
+  it("blocks Guardian confirmation while the round is Browser only", async () => {
+    const coordinatorSecret = generateSecretKey();
+    const coordinatorNpub = nip19.npubEncode(getPublicKey(coordinatorSecret));
+    const coordinatorNsec = nip19.nsecEncode(coordinatorSecret);
+    window.localStorage.setItem(
+      buildSimpleNamespacedLocalStorageKey("coordinator.questionnaire-draft-data.v1"),
+      JSON.stringify({
+        questionnaireId: "q_browser_only_guard",
+        title: "Browser only round",
+        description: "",
+        closeTimerEnabled: false,
+        closeAfterMinutes: "60",
+        questions: [{ questionId: "q1", prompt: "Proceed?", required: true, type: "yes_no" }],
+        delegationMode: "browser_only",
+      }),
+    );
+
+    render(
+      <QuestionnaireCoordinatorPanel
+        view='build'
+        buildPage='proxy'
+        coordinatorNpub={coordinatorNpub}
+        coordinatorNsec={coordinatorNsec}
+      />,
+    );
+
+    const confirmButton = await screen.findByRole("button", { name: "Confirm configuration" });
+    // This was the reported failure: confirming here repointed a Browser-only
+    // round at a Guardian that was not running, and no credential was issued.
+    expect((confirmButton as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Browser only is selected for this round/)).toBeTruthy();
+    expect(publishOptionAWorkerDelegationDm).not.toHaveBeenCalled();
+    // Recovery must stay available even while confirmation is blocked.
+    expect((screen.getByRole("button", { name: "Reset issuer to Browser only" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("blocks Guardian confirmation when the only heartbeat is stale", async () => {
+    const coordinatorSecret = generateSecretKey();
+    const coordinatorNpub = nip19.npubEncode(getPublicKey(coordinatorSecret));
+    const coordinatorNsec = nip19.nsecEncode(coordinatorSecret);
+    window.localStorage.setItem(
+      buildSimpleNamespacedLocalStorageKey("coordinator.questionnaire-draft-data.v1"),
+      JSON.stringify({
+        questionnaireId: "q_stale_heartbeat_guard",
+        title: "Delegated round",
+        description: "",
+        closeTimerEnabled: false,
+        closeAfterMinutes: "60",
+        questions: [{ questionId: "q1", prompt: "Proceed?", required: true, type: "yes_no" }],
+        delegationMode: "delegated_worker",
+      }),
+    );
+    vi.mocked(fetchOptionAWorkerStatusDmsWithNsec).mockImplementation(async ({ coordinatorNpub: owner }) => {
+      const selected = (document.querySelector("#delegated-worker-npub") as HTMLInputElement | null)?.value?.trim() ?? "";
+      return [{
+        type: "worker_status",
+        schemaVersion: 1,
+        workerNpub: selected || nip19.npubEncode("5".repeat(64)),
+        coordinatorNpub: owner ?? "",
+        workerVersion: "0.1.37",
+        state: "active",
+        heartbeatAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+        delegationId: "delegation_stale",
+        delegationState: "active",
+        activeElectionId: "q_stale_heartbeat_guard",
+        advertisedRelays: ["wss://relay.nostr.net"],
+        supportedCapabilities: ["issue_blind_tokens"],
+      }];
+    });
+
+    render(
+      <QuestionnaireCoordinatorPanel
+        view='build'
+        buildPage='proxy'
+        coordinatorNpub={coordinatorNpub}
+        coordinatorNsec={coordinatorNsec}
+      />,
+    );
+
+    const confirmButton = await screen.findByRole("button", { name: "Confirm configuration" });
+    await waitFor(() => expect((confirmButton as HTMLButtonElement).disabled).toBe(true));
+    expect(screen.getByText(/last Guardian heartbeat is not fresh/)).toBeTruthy();
+    expect(publishOptionAWorkerDelegationDm).not.toHaveBeenCalled();
+  });
+
   it("does not replace the generated setup account with an older proxy heartbeat", async () => {
     const coordinatorSecret = generateSecretKey();
     const coordinatorNpub = nip19.npubEncode(getPublicKey(coordinatorSecret));
@@ -433,7 +540,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       type: "worker_status",
       schemaVersion: 1,
       workerNpub: oldWorkerNpub,
-      coordinatorNpub,
+      coordinatorNpub: coordinatorNpub ?? "",
       workerVersion: "0.1.37",
       state: "active",
       heartbeatAt: new Date().toISOString(),
@@ -1456,6 +1563,22 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     const coordinatorNpub = nip19.npubEncode(getPublicKey(coordinatorSecret));
     const coordinatorNsec = nip19.nsecEncode(coordinatorSecret);
     const workerNpub = nip19.npubEncode("8".repeat(64));
+    // Advertise THIS Guardian as live, otherwise the available-worker auto-select
+    // replaces the explicitly entered npub with the default fixture's account.
+    vi.mocked(fetchOptionAWorkerStatusDmsWithNsec).mockResolvedValue([{
+      type: "worker_status",
+      schemaVersion: 1,
+      workerNpub,
+      coordinatorNpub: coordinatorNpub ?? "",
+      workerVersion: "0.1.37",
+      state: "active",
+      heartbeatAt: new Date().toISOString(),
+      delegationId: "delegation_live",
+      delegationState: "active",
+      activeElectionId: "q_live",
+      advertisedRelays: ["wss://relay.nostr.net"],
+      supportedCapabilities: ["issue_blind_tokens"],
+    }]);
 
     render(<QuestionnaireCoordinatorPanel coordinatorNpub={coordinatorNpub} coordinatorNsec={coordinatorNsec} />);
 
@@ -1491,6 +1614,20 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     const coordinatorNpub = nip19.npubEncode(getPublicKey(coordinatorSecret));
     const coordinatorNsec = nip19.nsecEncode(coordinatorSecret);
     const workerNpub = nip19.npubEncode("7".repeat(64));
+    vi.mocked(fetchOptionAWorkerStatusDmsWithNsec).mockResolvedValue([{
+      type: "worker_status",
+      schemaVersion: 1,
+      workerNpub,
+      coordinatorNpub: coordinatorNpub ?? "",
+      workerVersion: "0.1.37",
+      state: "active",
+      heartbeatAt: new Date().toISOString(),
+      delegationId: "delegation_live",
+      delegationState: "active",
+      activeElectionId: "q_live",
+      advertisedRelays: ["wss://relay.nostr.net"],
+      supportedCapabilities: ["issue_blind_tokens"],
+    }]);
     render(<QuestionnaireCoordinatorPanel coordinatorNpub={coordinatorNpub} coordinatorNsec={coordinatorNsec} />);
 
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Private queue" } });

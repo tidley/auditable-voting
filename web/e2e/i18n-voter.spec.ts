@@ -15,7 +15,7 @@ test("active voter switches locales, retains answers and safely resolves conditi
   await page.getByRole("button", { name: /Suivant/ }).click();
   await expect(page.getByRole("heading", { name: "English follow-up", exact: true })).toBeVisible();
   await page.getByRole("radio", { name: "One", exact: true }).check();
-  await expect(page.getByRole("button", { name: /En attente du justificatif de vote/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Demandez d'abord un justificatif de vote/ })).toBeVisible();
   await page.getByRole("button", { name: /Précédent/ }).click();
   await page.getByRole("combobox", { name: "Langue", exact: true }).selectOption("ta");
   await expect(page.getByRole("heading", { name: "தமிழ் கேள்வி", exact: true })).toBeVisible();

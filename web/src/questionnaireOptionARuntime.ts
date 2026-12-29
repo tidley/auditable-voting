@@ -2839,7 +2839,16 @@ export class QuestionnaireOptionAVoterRuntime {
       };
     }
     if (request && this.paperBallotAdmissionKey && request.paperBallotAdmissionKey !== this.paperBallotAdmissionKey) {
-      request = { ...request, paperBallotAdmissionKey: this.paperBallotAdmissionKey };
+      // A changed admission binding is a new request envelope. Receivers may
+      // have already consumed the keyless request ID; preserve the blinded
+      // message and secret but do not let that earlier envelope suppress this one.
+      request = {
+        ...request,
+        requestId: makeId("request"),
+        createdAt: nowIso(),
+        lastSentAt: undefined,
+        paperBallotAdmissionKey: this.paperBallotAdmissionKey,
+      };
       next = { ...next, blindRequest: request };
     }
     const generalInvitePowDifficulty = cachedDefinition?.generalInvitePowDifficulty ?? 0;
@@ -3093,6 +3102,9 @@ export class QuestionnaireOptionAVoterRuntime {
       if (input.paperBallotAdmissionKey && request.paperBallotAdmissionKey !== input.paperBallotAdmissionKey) {
         request = {
           ...request,
+          requestId: makeId("request"),
+          createdAt: nowIso(),
+          lastSentAt: undefined,
           paperBallotAdmissionKey: input.paperBallotAdmissionKey,
         };
       }
@@ -3151,7 +3163,7 @@ export class QuestionnaireOptionAVoterRuntime {
         ...(next.blindTokenSecrets ?? {}),
         [scopeKey]: tokenSecretEntry,
       };
-      if (!next.blindRequest || next.blindRequest.requestId === request.requestId) {
+      if (!next.blindRequest || ballotScopeKey(next.blindRequest.ballotScope) === scopeKey) {
         next.blindRequest = request;
       }
       next.blindTokenSecret = next.blindTokenSecret ?? tokenSecretEntry;

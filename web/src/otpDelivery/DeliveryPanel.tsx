@@ -115,6 +115,7 @@ export function emailVoterUrl(voterUrl: string): string {
     const url = new URL(voterUrl);
     url.searchParams.delete("request_ballot");
     url.searchParams.delete("auto_request");
+    url.searchParams.set("admission", "code");
     return url.toString().replace(/\?$/, "");
   } catch {
     return voterUrl;

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 // @ts-expect-error - the sender script is plain Node ESM without type declarations.
 import { buildAdmissionEmail, formatAdmissionCode, parseAdmissionBundle } from "../../scripts/otp-send-email.mjs";
 import { InMemoryNostrRelay, installNostrRelay } from "./nostr-relay-shim";
@@ -22,6 +22,12 @@ type AdmissionRow = {
   expiresAt: string;
   questionnaireTitle: string;
   voteUrl: string;
+};
+
+type StoredBlindRequest = {
+  blindRequestSent?: boolean;
+  blindRequest?: { paperBallotAdmissionKey?: string | null } | null;
+  paperBallotAdmissionKey?: string | null;
 };
 
 async function installEmailSender(page: Page) {
@@ -98,17 +104,9 @@ async function enterAdmissionCode(page: Page, code: string) {
   await page.getByRole("button", { name: "Use admission code", exact: true }).click();
 }
 
-test("email admission happy path issues a credential and accepts a vote", async ({ browser }) => {
-  test.setTimeout(240_000);
-  const relay = new InMemoryNostrRelay();
-
-  const coordinatorContext = await browser.newContext({
-    recordVideo: { dir: test.info().outputPath("coordinator-video") },
-  });
-  const coordinator = await coordinatorContext.newPage();
-  await installNostrRelay(coordinator, relay);
+/** Publish a Browser-only round, generate one admission and "send" its email. */
+async function issueAdmission(coordinator: Page): Promise<AdmissionRow> {
   const emailSender = await installEmailSender(coordinator);
-
   await publishQuestionnaire(coordinator);
   await openResidentEmailAdmission(coordinator);
   await generateAdmissionCode(coordinator);
@@ -133,15 +131,32 @@ test("email admission happy path issues a credential and accepts a vote", async 
   expect(message.text).toContain(`Select "Use admission code"`);
   expect(message.text).toContain(resident.voteUrl);
   expect(message.html).toContain(`href="${resident.voteUrl.replace(/&/g, "&amp;")}"`);
+  return resident;
+}
 
-  const voterContext = await browser.newContext({
-    recordVideo: { dir: test.info().outputPath("voter-video") },
-  });
-  const voter = await voterContext.newPage();
-  await installNostrRelay(voter, relay);
-  await voter.goto(resident.voteUrl);
+async function openVoter(voter: Page, voteUrl: string) {
+  await voter.goto(voteUrl);
   await voter.getByRole("button", { name: "Start", exact: true }).click({ timeout: 60_000 });
-  await enterAdmissionCode(voter, resident.code);
+}
+
+async function readVoterBlindRequest(voter: Page): Promise<StoredBlindRequest | null> {
+  return voter.evaluate(() => {
+    const key = Object.keys(window.localStorage).find((entry) => entry.endsWith(":blindRequest"));
+    if (!key) return null;
+    const stored = JSON.parse(window.localStorage.getItem(key) ?? "null") as StoredBlindRequest | null;
+    if (!stored) return null;
+    // The admission key lives on the stored request itself; older shapes kept
+    // it at the top level, so tolerate both.
+    return {
+      blindRequestSent: stored.blindRequestSent,
+      paperBallotAdmissionKey: stored.blindRequest?.paperBallotAdmissionKey
+        ?? stored.paperBallotAdmissionKey
+        ?? null,
+    };
+  });
+}
+
+async function submitVoteAndAssertRedemption(coordinator: Page, voter: Page) {
   await expect(voter.getByText("Ballot credential received.")).toBeVisible({ timeout: 120_000 });
 
   await voter.getByRole("button", { name: "Yes", exact: true }).click();
@@ -160,7 +175,115 @@ test("email admission happy path issues a credential and accepts a vote", async 
 
   await coordinator.getByRole("navigation", { name: "Questionnaire navigation" }).getByRole("button", { name: "Results", exact: true }).click();
   await expect(coordinator.getByText(/1 of 1 responses|1 response/i).first()).toBeVisible({ timeout: 120_000 });
+}
 
-  await voterContext.close();
-  await coordinatorContext.close();
+// Both contexts are closed in a finally: on a failing run an unclosed context
+// leaves the WebM truncated, which destroys exactly the evidence a diagnostic
+// run exists to capture.
+test("email admission happy path issues a credential and accepts a vote", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const relay = new InMemoryNostrRelay();
+
+  const coordinatorContext = await browser.newContext({
+    recordVideo: { dir: test.info().outputPath("coordinator-video") },
+  });
+  let voterContext: BrowserContext | undefined;
+  try {
+    const coordinator = await coordinatorContext.newPage();
+    await installNostrRelay(coordinator, relay);
+    const resident = await issueAdmission(coordinator);
+
+    voterContext = await browser.newContext({
+      recordVideo: { dir: test.info().outputPath("voter-video") },
+    });
+    const voter = await voterContext.newPage();
+    await installNostrRelay(voter, relay);
+    await openVoter(voter, resident.voteUrl);
+    expect(new URL(resident.voteUrl).searchParams.get("admission")).toBe("code");
+    // Wait beyond the page-load auto-request delay: an email admission link
+    // must not send an unbound request while the voter is reading the email.
+    await voter.waitForTimeout(5_000);
+    expect((await readVoterBlindRequest(voter))?.blindRequestSent ?? false).toBe(false);
+    await enterAdmissionCode(voter, resident.code);
+    await submitVoteAndAssertRedemption(coordinator, voter);
+  } finally {
+    await voterContext?.close();
+    await coordinatorContext.close();
+  }
+});
+
+test("admission code entered after an automatic keyless request still binds the admission", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const relay = new InMemoryNostrRelay();
+
+  const coordinatorContext = await browser.newContext({
+    recordVideo: { dir: test.info().outputPath("coordinator-video") },
+  });
+  let voterContext: BrowserContext | undefined;
+  try {
+    const coordinator = await coordinatorContext.newPage();
+    await installNostrRelay(coordinator, relay);
+    const resident = await issueAdmission(coordinator);
+
+    voterContext = await browser.newContext({
+      recordVideo: { dir: test.info().outputPath("voter-video") },
+    });
+    const voter = await voterContext.newPage();
+    await installNostrRelay(voter, relay);
+    // A legacy/public URL can already have made a keyless request. New email
+    // URLs carry admission=code and must not do that automatically.
+    const legacyUrl = new URL(resident.voteUrl);
+    legacyUrl.searchParams.delete("admission");
+    await openVoter(voter, legacyUrl.toString());
+
+    // Reproduce the manual failure's starting point: the page-load auto-request
+    // has already gone out WITHOUT any admission key. Entering the code
+    // afterwards must rebind that request rather than leave it keyless.
+    await expect.poll(async () => {
+      const request = await readVoterBlindRequest(voter);
+      return Boolean(request?.blindRequestSent) && !request?.paperBallotAdmissionKey;
+    }, { timeout: 60_000 }).toBe(true);
+
+    await enterAdmissionCode(voter, resident.code);
+
+    await expect.poll(async () => {
+      const request = await readVoterBlindRequest(voter);
+      return Boolean(request?.paperBallotAdmissionKey);
+    }, { timeout: 60_000 }).toBe(true);
+
+    await submitVoteAndAssertRedemption(coordinator, voter);
+  } finally {
+    await voterContext?.close();
+    await coordinatorContext.close();
+  }
+});
+
+test("a Browser-only round cannot confirm an offline Guardian", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const relay = new InMemoryNostrRelay();
+
+  const coordinatorContext = await browser.newContext({
+    recordVideo: { dir: test.info().outputPath("coordinator-video") },
+  });
+  try {
+    const coordinator = await coordinatorContext.newPage();
+    await installNostrRelay(coordinator, relay);
+    await installEmailSender(coordinator);
+    await publishQuestionnaire(coordinator);
+
+    // Go Live lands on the Guardian step even for a Browser-only round. This is
+    // where a dead saved Guardian used to be confirmable, which repointed the
+    // published issuer and left every voter waiting forever.
+    const confirm = coordinator.getByRole("button", { name: "Confirm configuration", exact: true });
+    await expect(confirm).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await expect(coordinator.getByText(/Browser only is selected for this round/)).toBeVisible();
+
+    // The round must still be issuable by this browser tab: generating a code
+    // asserts the readiness gate reports Browser only and Ready.
+    await openResidentEmailAdmission(coordinator);
+    await generateAdmissionCode(coordinator);
+  } finally {
+    await coordinatorContext.close();
+  }
 });
