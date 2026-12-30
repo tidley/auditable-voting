@@ -3835,7 +3835,8 @@ code {
 .simple-organiser-next > :only-child { margin-left: auto; }
 .simple-prepare-next { justify-content: flex-end; align-items: center; }
 .simple-prepare-next > .simple-voter-note { flex-basis: 100%; margin: 0; text-align: end; }
-.simple-prepare-next > .av-ui-button { min-height: 44px; max-width: 100%; white-space: normal; }
+.simple-prepare-next > .av-ui-button { min-height: 44px; max-width: 100%; align-self: stretch; white-space: normal; }
+.simple-prepare-next > .simple-voter-primary { min-width: 164px; }
 @media (max-width: 480px) {
   .simple-prepare-next > .av-ui-button { flex: 1 1 0; min-width: 0; padding-inline: 8px; overflow-wrap: anywhere; }
 }

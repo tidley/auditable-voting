@@ -199,6 +199,7 @@ describe("questionnaireOptionABlindDm", () => {
   it("retries the identical Guardian config wrap only on transient failure without any acknowledgement", async () => {
     const workerNpub = nip19.npubEncode(getPublicKey(generateSecretKey()));
     const signer = makeSigner();
+    const sign = vi.spyOn(signer, "signEvent");
     const send = () => publishOptionAWorkerElectionConfigDm({
       signer, recipientNpub: workerNpub, relays: ["wss://slow.test", "wss://blocked.test"],
       snapshot: {
@@ -218,7 +219,7 @@ describe("questionnaireOptionABlindDm", () => {
     expect(publish).toHaveBeenCalledTimes(3);
     expect(publish.mock.calls[2][0]).toEqual(publish.mock.calls[0][0]);
     expect(publish.mock.calls[2][1].id).toBe(publish.mock.calls[0][1].id);
-    expect(signer.signEvent).toHaveBeenCalledTimes(1);
+    expect(sign).toHaveBeenCalledTimes(1);
     publish.mockImplementationOnce(() => [Promise.reject(new Error("publish timed out"))]);
     expect((await send()).successes).toBe(1);
     expect(publish).toHaveBeenCalledTimes(5);
