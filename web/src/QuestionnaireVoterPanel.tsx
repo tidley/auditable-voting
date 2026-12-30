@@ -1801,7 +1801,7 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
                                 className={`simple-questionnaire-rank-row${responseLocked ? " is-response-locked" : ""}`}
                                 role='button'
                                 tabIndex={responseLocked ? -1 : 0}
-                                aria-label={t("rankRemoveOption").replace("{n}", String(rankedIndex + 1)).replace("{option}", () => option.label)}
+                                aria-label={t("rankRemoveOption").replace("{n}", String(rankedIndex + 1)).replace("{option}", () => resolveLocalised(translatedText(option.label, option.translations?.label), locale))}
                                 aria-disabled={responseLocked}
                                 onClick={() => {
                                   if (responseLocked) {

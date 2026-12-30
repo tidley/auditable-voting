@@ -3638,16 +3638,16 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           ? selectedWorkerStatus.workerNpub
           : active.workerNpub;
         return {
-          label: "Guardian",
+          label: t("guardian"),
           text: normaliseWorkerNpub(workerNpub),
         };
       }
     }
     return {
-      label: "Organiser",
-      text: coordinatorNpub.trim() || "Unknown",
+      label: t("roleOrganiser"),
+      text: coordinatorNpub.trim() || t("unknownValue"),
     };
-  }, [activeWorkerDelegation, coordinatorNpub, lastWorkerRevocationState, selectedWorkerStatus]);
+  }, [activeWorkerDelegation, coordinatorNpub, lastWorkerRevocationState, selectedWorkerStatus, t]);
   const workerReleaseBaseUrl = "https://github.com/tidley/auditable-voting/releases/latest/download";
   const workerLinuxArm64DownloadUrl = `${workerReleaseBaseUrl}/auditable-voting-worker-linux-arm64.tar.gz`;
   const workerLinuxArmv7DownloadUrl = `${workerReleaseBaseUrl}/auditable-voting-worker-linux-armv7.tar.gz`;

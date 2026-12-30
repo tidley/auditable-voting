@@ -31,6 +31,14 @@ describe("UI_STRINGS", () => {
     }
   });
 
+  it("keeps all substitution fields in translated labels", () => {
+    const fields = (value: string) => (value.match(/\{\w+\}/g) ?? []).sort();
+    for (const [key, entry] of Object.entries(UI_STRINGS)) {
+      expect(fields(entry.fr), key).toEqual(fields(entry.en));
+      expect(fields(entry.ta), key).toEqual(fields(entry.en));
+    }
+  });
+
   it("has no duplicate keys (object literal guarantees uniqueness)", () => {
     const keys = Object.keys(UI_STRINGS);
     expect(new Set(keys).size).toBe(keys.length);

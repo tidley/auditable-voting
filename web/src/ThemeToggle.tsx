@@ -1,3 +1,4 @@
+import { useTSafe } from "./i18n/LanguageContext";
 import { useCallback, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 
@@ -59,15 +60,17 @@ export default function ThemeToggle() {
     });
   }, []);
 
+  const t = useTSafe();
   const isLight = theme === "light";
+  const label = t(isLight ? "switchDark" : "switchLight");
 
   return (
     <button
       type="button"
       className="simple-theme-toggle"
       onClick={toggleTheme}
-      aria-label={isLight ? "Switch to dark theme" : "Switch to light theme"}
-      title={isLight ? "Switch to dark theme" : "Switch to light theme"}
+      aria-label={label}
+      title={label}
     >
       {isLight ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
     </button>

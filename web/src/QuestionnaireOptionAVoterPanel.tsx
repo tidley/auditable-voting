@@ -477,12 +477,13 @@ function isLikelyMobileClient() {
 }
 const AUTO_INVITE_REFRESH_INTERVAL_MS = 45_000;
 
-function resolveInviteDisplayTitle(invite: ElectionInviteMessage) {
-  const fromDefinition = resolveLocalised(invite.definition?.title ?? "", "en").trim();
+function resolveInviteDisplayTitle(invite: ElectionInviteMessage, locale: SupportedLocale) {
+  const fromDefinition = resolveLocalised(translatedText(invite.definition?.title ?? "", invite.definition?.translations?.title), locale).trim();
   if (fromDefinition) {
     return fromDefinition;
   }
-  const fromCache = resolveLocalised(readCachedQuestionnaireDefinition(invite.electionId)?.title ?? "", "en").trim();
+  const cached = readCachedQuestionnaireDefinition(invite.electionId);
+  const fromCache = resolveLocalised(translatedText(cached?.title ?? "", cached?.translations?.title), locale).trim();
   if (fromCache) {
     return fromCache;
   }
@@ -498,7 +499,7 @@ function resolveInviteDisplayTitle(invite: ElectionInviteMessage) {
 }
 
 type QuestionnaireRoundProgress = {
-  label: string;
+  label: Parameters<typeof uiText>[0];
   submitted: boolean;
 };
 
@@ -570,35 +571,35 @@ function getQuestionnaireRoundProgress(
   const progressDefinition = resolveRoundProgressDefinition(state, definition);
   if (progressDefinition && questionnaireUsesPerQuestionCredentials(progressDefinition)) {
     if (perQuestionRoundIsFullySubmitted(state, progressDefinition)) {
-      return { label: "submitted", submitted: true };
+      return { label: "voterSubmitted", submitted: true };
     }
     if (Object.keys(state?.blindIssuances ?? {}).length > 0 || state?.credentialReady) {
-      return { label: "ready", submitted: false };
+      return { label: "voterReady", submitted: false };
     }
     if (Object.keys(state?.blindRequests ?? {}).length > 0 || state?.blindRequestSent) {
-      return { label: "awaiting ballot", submitted: false };
+      return { label: "voterAwaitingBallot", submitted: false };
     }
-    return { label: "not started", submitted: false };
+    return { label: "notStarted", submitted: false };
   }
   if (state?.privateSubmissionQueued) {
-    return { label: "queued privately", submitted: true };
+    return { label: "voterQueuedPrivately", submitted: true };
   }
   if (state?.submissionAccepted === true) {
-    return { label: "accepted", submitted: true };
+    return { label: "voterAccepted", submitted: true };
   }
   if (state?.submissionAccepted === false) {
-    return { label: "rejected", submitted: true };
+    return { label: "voterRejected", submitted: true };
   }
   if (state?.submission) {
-    return { label: "submitted", submitted: true };
+    return { label: "voterSubmitted", submitted: true };
   }
   if (state?.credentialReady) {
-    return { label: "ready", submitted: false };
+    return { label: "voterReady", submitted: false };
   }
   if (state?.blindRequestSent) {
-    return { label: "awaiting ballot", submitted: false };
+    return { label: "voterAwaitingBallot", submitted: false };
   }
-  return { label: "not started", submitted: false };
+  return { label: "notStarted", submitted: false };
 }
 
 function formatQuestionnaireRoundOptionLabel(input: {
@@ -606,12 +607,13 @@ function formatQuestionnaireRoundOptionLabel(input: {
   index: number;
   total: number;
   progress: QuestionnaireRoundProgress;
+  locale: SupportedLocale;
 }) {
-  const title = resolveInviteDisplayTitle(input.invite);
+  const title = resolveInviteDisplayTitle(input.invite, input.locale);
   const titleWithId = title === input.invite.electionId
     ? input.invite.electionId
     : `${title} - ${input.invite.electionId}`;
-  return `${input.index + 1}/${input.total} ${titleWithId} · ${input.progress.label}`;
+  return `${input.index + 1}/${input.total} ${titleWithId} · ${uiText(input.progress.label, input.locale).toLowerCase()}`;
 }
 
 export function formatVoteActionButtonText(input: {
@@ -751,9 +753,10 @@ function getRankRequirementState(optionCount: number, minimumRanked: number, sel
   };
 }
 
-function formatBallotDetailValue(value: string | number | boolean | null | undefined, fallback = "Not available") {
+function formatBallotDetailValue(value: string | number | boolean | null | undefined, locale: SupportedLocale) {
+  const fallback = uiText("unavailableValue", locale);
   if (typeof value === "boolean") {
-    return value ? "Yes" : "No";
+    return uiText(value ? "answerYes" : "answerNo", locale);
   }
   if (typeof value === "number") {
     return Number.isFinite(value) ? String(value) : fallback;
@@ -3630,10 +3633,10 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     : -1;
   const answerNextDisabled = !nextInviteDropdownOption || (Boolean(answerNextPendingKey) && answerNextPendingKey === nextInviteDropdownKey);
   const answerNextButtonText = answerNextPendingKey
-    ? "Opening..."
+    ? t("openingRound")
     : nextInviteDropdownOption
-      ? `Answer next (${nextInviteDropdownIndex + 1}/${inviteDropdownOptions.length})`
-      : "Answer next";
+      ? `${t("answerNext")} (${nextInviteDropdownIndex + 1}/${inviteDropdownOptions.length})`
+      : t("answerNext");
   const showAnswerNextButton = responseSubmittedForCurrentQuestionnaire
     && inviteDropdownOptions.length > 1
     && Boolean(nextInviteDropdownOption);
@@ -4387,7 +4390,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                   role='button'
                   tabIndex={0}
                   aria-label={questionSubmitted
-                    ? `${option.label} ranked #${rankedIndex + 1}`
+                    ? t("rankedOption").replace("{n}", String(rankedIndex + 1)).replace("{option}", () => option.label)
                     : t("rankRemoveOption").replace("{n}", String(rankedIndex + 1)).replace("{option}", () => option.label)}
                   aria-disabled={questionSubmitted}
                   onClick={() => {
@@ -4685,7 +4688,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         {ballotDetailRows.map((row) => (
           <div key={row.label}>
             <dt>{row.label}</dt>
-            <dd>{formatBallotDetailValue(row.value)}</dd>
+            <dd>{formatBallotDetailValue(row.value, locale)}</dd>
           </div>
         ))}
       </dl>
@@ -4825,6 +4828,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                     index,
                     total: inviteDropdownOptions.length,
                     progress,
+                    locale,
                   })}
                 </option>
               );
@@ -4839,14 +4843,14 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
             {visiblePendingInvites.map((invite) => (
               <li key={`${invite.electionId}:${invite.coordinatorNpub}`}>
                 <span className='simple-vote-status-icon' aria-hidden='true'>•</span>
-                {invite.title || invite.electionId}
+                {resolveInviteDisplayTitle(invite, locale)}
                 <UiButton
                   icon='external'
                   className='simple-voter-secondary'
                   style={{ marginLeft: 8 }}
                   onPress={() => void openInvite(invite)}
                 >
-                  {t("open")}
+                  {t("openInviteAction")}
                 </UiButton>
                 <UiButton
                   icon='key'
@@ -5253,7 +5257,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                 {advancedReceiptRows.map((row) => (
                   <div key={row.label}>
                     <dt>{row.label}</dt>
-                    <dd>{formatBallotDetailValue(row.value)}</dd>
+                    <dd>{formatBallotDetailValue(row.value, locale)}</dd>
                   </div>
                 ))}
               </dl>

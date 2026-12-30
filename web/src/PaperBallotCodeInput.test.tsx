@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { afterEach, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { LanguageProvider } from './i18n/LanguageContext';
+import { LanguageSwitcher } from './i18n/LanguageSwitcher';
 import PaperBallotCodeInput from './PaperBallotCodeInput';
 
 afterEach(cleanup);
@@ -29,6 +31,19 @@ it('advances through ten single-character boxes and preserves positions during c
   expect(cell(2)).toBe(document.activeElement);
   await user.click(screen.getByRole('button', { name: 'Reset' }));
   expect(cell(1).value).toBe('');
+});
+
+it('switches admission prompts and character labels without resetting the input', async () => {
+  const user = userEvent.setup();
+  render(<LanguageProvider initialLocale="en"><LanguageSwitcher /><Harness /></LanguageProvider>);
+  const first = cell(1);
+  await user.type(first, '12');
+  await user.selectOptions(screen.getByRole("combobox", { name: "Language" }), "fr");
+  expect(screen.getByText("Code d’accès")).toBeTruthy();
+  expect(screen.getByLabelText("Caractère 1 sur 10 du code d’accès")).toBe(first);
+  await user.selectOptions(screen.getByRole("combobox", { name: "Langue" }), "ta");
+  expect(screen.getByText("அனுமதிக் குறியீடு")).toBeTruthy();
+  expect(screen.getByLabelText("Entered code").textContent).toBe("12");
 });
 
 it('pastes a full grouped code from any box and rejects invalid or overlong input', () => {

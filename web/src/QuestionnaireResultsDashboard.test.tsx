@@ -68,7 +68,8 @@ describe("QuestionnaireResultsDashboard", () => {
     render(<LanguageProvider initialLocale={locale}>
       <QuestionnaireResultsDashboard
         questionnaire={{ questionnaireId: "localised", title: "Test", questions: [
-          { questionId: "q1", prompt: "First", type: "yes_no", required: true },
+          { questionId: "q1", prompt: "First", type: "yes_no", required: true,
+            translations: { prompt: { en: "First", fr: "Première", ta: "முதல்" } } },
           { questionId: "q2", prompt: "Second", type: "multiple_choice", multiSelect: false, required: true,
             options: [{ optionId: "a", label: "Yes" }, { optionId: "b", label: "Custom" }] },
         ] }}
@@ -76,9 +77,10 @@ describe("QuestionnaireResultsDashboard", () => {
           { questionId: "q1", answerType: "yes_no", yesCount: 1, noCount: 1 },
           { questionId: "q2", answerType: "multiple_choice", optionCounts: { a: 1, b: 1 } },
         ]}
-        responseDetails={[]} displayValidCount={2} coordinatorText="Test" publishedAtLabel="Test"
+        publishedTotalsAvailable responseDetails={[]} displayValidCount={2} coordinatorText="Test" publishedAtLabel="Test"
       />
     </LanguageProvider>);
+    expect(screen.getByRole("heading", { name: locale === "fr" ? "Première" : "முதல்" })).toBeTruthy();
     expect(screen.getByRole("button", { name: results })).toBeTruthy();
     expect(screen.getByRole("button", { name: submitted })).toBeTruthy();
     for (const label of [yes, no, "Yes", "Custom"]) expect(screen.getAllByText(label)).toHaveLength(2);

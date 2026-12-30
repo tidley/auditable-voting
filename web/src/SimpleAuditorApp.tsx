@@ -295,7 +295,7 @@ export default function SimpleAuditorApp({
   const [searchQuery, setSearchQuery] = useState("");
   const [observerDecryptNsec, setObserverDecryptNsec] = useState("");
   const [questionnaireRefreshStatus, setQuestionnaireRefreshStatus] = useState<string | null>(() => auditorMemoryCache.questionnaireRefreshStatus);
-  const [responseRefreshStatus, setResponseRefreshStatus] = useState<typeof auditorMemoryCache.responseRefreshStatus>(() => (
+  const [responseRefreshStatus, setResponseRefreshStatus] = useState<AuditorMemoryCache["responseRefreshStatus"]>(() => (
     canUseCachedSelection ? auditorMemoryCache.responseRefreshStatus : null
   ));
   const [filterMenuMount, setFilterMenuMount] = useState<HTMLElement | null>(null);
@@ -1014,14 +1014,6 @@ export default function SimpleAuditorApp({
   useRoundLanguages(selectedQuestionnaire);
   const { locale } = useLocaleSafe();
   const t = useTSafe();
-  const displayQuestions = useMemo(() => selectedQuestionnaire?.questions.map(question => {
-    const prompt = resolveLocalised(translatedText(question.prompt, question.translations?.prompt), locale);
-    if (!("options" in question)) return { ...question, prompt };
-    const options = question.options.map(option => ({
-      ...option, label: resolveLocalised(translatedText(option.label, option.translations?.label), locale),
-    }));
-    return { ...question, prompt, options };
-  }) ?? [], [selectedQuestionnaire?.questions, locale]);
   const selectedDefinitionHistory = useMemo(
     () => questionnaires
       .filter((entry) => entry.questionnaireId === selectedQuestionnaireId)
@@ -1286,7 +1278,7 @@ export default function SimpleAuditorApp({
             resultPublishedAt: selectedQuestionnaire.resultPublishedAt,
             state: selectedLiveState ?? selectedQuestionnaire.state,
             resultPack: selectedResultSummary?.resultPack ?? null,
-            questions: displayQuestions,
+            questions: selectedQuestionnaire.questions,
           } : null}
           questionSummaries={displayedQuestionSummaries}
           resultHash={selectedResultSummary?.resultHash ?? null}
@@ -1302,7 +1294,7 @@ export default function SimpleAuditorApp({
           coordinatorText={selectedWorkerDelegationStatus?.state === "active" && selectedWorkerDelegationStatus.workerNpub
             ? normalizeToNpub(selectedWorkerDelegationStatus.workerNpub)
             : selectedQuestionnaire?.coordinatorNpub || t("unknownValue")}
-          publishedAtLabel={t("readinessPublished")}
+          publishedAtLabel={t("statusPublished")}
           publishedAtTime={Number(publishedAtTime)}
           canExportResults={canExportResults}
           onExportResults={exportResults}
@@ -1554,6 +1546,7 @@ export function matchesAuditorQuestionnaireSearch(
     coordinatorNpub: string;
     eventId: string;
     responseSearchValues?: string[];
+    translations?: QuestionnaireDefinition["translations"];
   },
   searchQuery: string,
 ) {
@@ -1565,10 +1558,12 @@ export function matchesAuditorQuestionnaireSearch(
     questionnaire.questionnaireId,
     questionnaire.title,
     questionnaire.description,
+    ...Object.values(questionnaire.translations?.title ?? {}),
+    ...Object.values(questionnaire.translations?.description ?? {}),
     questionnaire.coordinatorNpub,
     questionnaire.eventId,
     ...(questionnaire.responseSearchValues ?? []),
-  ].some((value) => value.toLowerCase().includes(query));
+  ].some((value) => typeof value === "string" && value.toLowerCase().includes(query));
 }
 
 function buildAuditorResponseDetailSearchValues(details: AuditorQuestionnaireResponseDetail[]) {

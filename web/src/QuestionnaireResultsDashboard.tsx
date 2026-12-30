@@ -1,4 +1,4 @@
-import { useTSafe } from "./i18n/LanguageContext";
+import { useLocaleSafe, useTSafe } from "./i18n/LanguageContext";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import {
@@ -24,7 +24,7 @@ import {
   calculateRankQuestionScores,
   normaliseRankedOptionIds,
 } from "./questionnaireProtocol";
-import { resolveLocalised } from "./i18n/resolveLocale";
+import { resolveLocalised, translatedText } from "./i18n/resolveLocale";
 import { buildQuestionLabelMap } from "./questionnaireEditorTree";
 import type {
   QuestionnaireQuestion,
@@ -231,9 +231,18 @@ export default function QuestionnaireResultsDashboard({
   const [submittedPageIndex, setSubmittedPageIndex] = useState(0);
   const [freeTextViewerQuestionId, setFreeTextViewerQuestionId] = useState<string | null>(null);
 
+  const { locale } = useLocaleSafe();
+  const displayQuestions = useMemo(() => questionnaire?.questions.map(question => {
+    const prompt = resolveLocalised(translatedText(question.prompt, question.translations?.prompt), locale);
+    if (!("options" in question)) return { ...question, prompt };
+    const options = question.options.map(option => ({
+      ...option, label: resolveLocalised(translatedText(option.label, option.translations?.label), locale),
+    }));
+    return { ...question, prompt, options };
+  }) ?? [], [questionnaire?.questions, locale]);
   const selectedQuestionById = useMemo(
-    () => new Map((questionnaire?.questions ?? []).map((question) => [question.questionId, question])),
-    [questionnaire?.questions],
+    () => new Map(displayQuestions.map(question => [question.questionId, question])),
+    [displayQuestions],
   );
   const selectedQuestionNumberById = useMemo(
     () => buildQuestionLabelMap(questionnaire?.questions ?? []),
@@ -325,7 +334,7 @@ export default function QuestionnaireResultsDashboard({
     acceptedResponseCount: publishedTotalsAvailable ? displayValidCount : loadedAcceptedCount,
     rejectedResponseCount: publishedTotalsAvailable ? displayInvalidCount : loadedRejectedCount,
     questionSummaries: effectiveQuestionSummaries,
-    questions: questionnaire?.questions ?? [],
+    questions: displayQuestions,
   }), [
     publishedTotalsAvailable,
     displayValidCount,
@@ -333,7 +342,7 @@ export default function QuestionnaireResultsDashboard({
     loadedAcceptedCount,
     loadedRejectedCount,
     effectiveQuestionSummaries,
-    questionnaire?.questions,
+    displayQuestions,
   ]);
 
   useEffect(() => {
@@ -352,9 +361,9 @@ export default function QuestionnaireResultsDashboard({
   }, [responseDetails, showInvalidVotes, voterSearchQuery]);
   const filteredQuestionSummaries = useMemo(
     () => effectiveQuestionSummaries.filter((summary) => (
-      questionSummaryMatchesSearch(summary, selectedQuestionById.get(summary.questionId), resultSearchQuery)
+      questionSummaryMatchesSearch(summary, selectedQuestionById.get(summary.questionId), resultSearchQuery, t)
     )),
-    [effectiveQuestionSummaries, resultSearchQuery, selectedQuestionById],
+    [effectiveQuestionSummaries, resultSearchQuery, selectedQuestionById, t],
   );
   const submittedPageCount = Math.max(1, Math.ceil(filteredResponseDetails.length / SUBMITTED_VOTES_PAGE_SIZE));
   const clampedSubmittedPageIndex = Math.min(submittedPageIndex, submittedPageCount - 1);
@@ -1443,6 +1452,7 @@ function questionSummaryMatchesSearch(
   summary: QuestionnaireResultQuestionSummary,
   question: QuestionnaireQuestion | undefined,
   searchQuery: string,
+  t: ReturnType<typeof useTSafe>,
 ) {
   const query = searchQuery.trim().toLowerCase();
   if (!query) {
@@ -1452,6 +1462,7 @@ function questionSummaryMatchesSearch(
     summary.questionId,
     summary.answerType,
     summary.answerType.replaceAll("_", " "),
+    t(({ yes_no: "questionTypeYesNo", multiple_choice: "questionTypeMultipleChoice", rank: "questionTypeRank", free_text: "questionTypeFreeText" } as const)[summary.answerType]),
     question?.prompt,
     question?.type,
     ...(question && "options" in question ? question.options.flatMap((option) => [option.optionId, option.label]) : []),
