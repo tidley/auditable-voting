@@ -203,7 +203,7 @@ time.
 4. Review or edit the imported roster directly in the table. **Add row** and
    **Remove** cover any records not present in the file. **Export** at this
    stage downloads the resident contact CSV.
-5. Select **Set defaults** to apply a future expiry of 24 hours from now, or use
+5. Select **Use 24 hours** to apply a future expiry of 24 hours from now, or use
    the date picker to choose another local expiry.
 6. Select **Generate admission codes**. The app generates ten-digit
    numeric admission codes using `createPaperBallotAdmissionSheet()` and registers their
@@ -217,7 +217,7 @@ time.
    per resident and the **Delivery** column updates automatically. Each email
    includes the questionnaire title, public voter link, master-list number,
    formatted code, human-readable UTC expiry and numbered redemption steps.
-8. If direct sending is unavailable, select **Export** to download the sensitive
+8. If direct sending is unavailable, select **Export codes** to download the sensitive
    bundle and use the CLI fallback below. Its columns are:
 
    ```csv

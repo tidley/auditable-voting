@@ -300,6 +300,7 @@ export interface VoterElectionLocalState {
   responseNpub?: string | null;
   draftResponses: QuestionnaireAnswer[];
   submission?: BallotSubmission | null;
+  pendingDelivery?: { submissionId: string; privateWorker: string | null } | null;
   submissions?: Record<string, BallotSubmission>;
   submissionAccepted?: boolean | null;
   submissionAcceptedAt?: IsoTime | null;

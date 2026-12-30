@@ -92,8 +92,8 @@ both issuer and ballot worker, that operator has both roles' visibility.
 6. For resident email, start the loopback coordinator companion with
    `npm --prefix web run email:sender` and open its local URL. In **Resident
    email admission**, one **Import** action loads an editable resident CSV;
-   **Add row**, **Remove**, **Set defaults** and one context-sensitive
-   **Export** complete the table. Set a future expiry, generate the same
+   **Add row**, **Remove**, **Use 24 hours** and **Export** are available before generation.
+   **Export codes** saves the private bundle afterwards. Set a future expiry, generate the same
    paper-compatible codes, and use **Send emails** to deliver one message per
    resident through SMTP or cashu.email. Credentials stay in the companion
    process. Codes are masked until deliberately revealed. Export and the CLI

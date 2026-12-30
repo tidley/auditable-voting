@@ -457,7 +457,8 @@ describe("QuestionnaireResultsDashboard", () => {
       />,
     );
 
-    expect(screen.getByText("0/0 accepted (0%) · 1 provisional")).toBeTruthy();
+    expect(screen.getByText("0/0 accepted (0%)")).toBeTruthy();
+    expect(screen.getByText("Provisional answers · 1")).toBeTruthy();
     expect(screen.getAllByText("Ready?").length).toBeGreaterThan(0);
     expect(screen.getByText("100% (1) · 1 live")).toBeTruthy();
   });
@@ -568,12 +569,12 @@ describe("QuestionnaireResultsDashboard", () => {
             },
           },
           {
-            event: { id: "event-provisional-two", created_at: 1_774_000_050 },
+            event: { id: "event-provisional-two", created_at: 1_774_000_150 },
             accepted: true,
             includedInLatestPublish: false,
             response: {
               responseId: "provisional_two",
-              authorPubkey: "npub1" + "h".repeat(58),
+              authorPubkey: "npub1" + "f".repeat(58),
               submittedAt: 1_774_000_050,
               answers: [{ questionId: "q1", answerType: "yes_no", value: false }],
             },

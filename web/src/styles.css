@@ -5727,6 +5727,13 @@ input.simple-paper-code-character {
   text-align: right;
 }
 
+.simple-provisional-count {
+  display: block;
+  font-size: .9rem;
+  color: var(--simple-muted);
+  font-weight: 500;
+}
+
 .simple-session-live-status-value {
   color: var(--simple-text);
   font-size: 1.18rem;
@@ -9551,9 +9558,10 @@ input.simple-paper-code-character {
 .simple-questionnaire-yes-no-choice {
   justify-content: center;
   min-height: 80px;
-  padding: 0 26px;
+  padding: 8px clamp(8px, 3vw, 26px);
   border-radius: 12px;
-  font-size: 1.02rem;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
   font-weight: 700;
 }
 
@@ -9636,7 +9644,8 @@ input.simple-paper-code-character {
   border-radius: 12px;
   background: var(--simple-surface);
   color: var(--simple-text);
-  font-size: 1.02rem;
+  font-size: 1.2rem;
+  overflow-wrap: anywhere;
   font-weight: 400;
   line-height: 1.5;
   cursor: pointer;
@@ -9779,6 +9788,11 @@ input.simple-paper-code-character {
   background: var(--accent-tint-100);
   outline: 1px solid var(--accent-tint-360);
   outline-offset: 0;
+}
+
+.simple-questionnaire-rank-add-option,
+.simple-questionnaire-rank-selected-option {
+  font-size: 1.2rem;
 }
 
 .simple-questionnaire-rank-selected-option {
@@ -15404,6 +15418,43 @@ body.demo-page .demo-workspace {
   flex-direction: column;
   gap: 12px;
   margin-top: 12px;
+}
+
+.simple-delivery-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+
+.simple-delivery-panel .simple-voter-note {
+  color: var(--simple-muted);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.simple-delivery-panel .delivery-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.05rem;
+  color: var(--simple-text);
+  margin: 0;
+}
+
+.delivery-step:not(:first-child) {
+  border-top: 1px solid var(--simple-border);
+  padding-top: 16px;
+}
+
+.simple-delivery-panel .simple-voter-action-row {
+  flex-wrap: wrap;
+  margin: 0;
+  gap: 10px;
+}
+
+.simple-delivery-panel .simple-voter-field {
+  min-width: 0;
 }
 
 .simple-resident-table {

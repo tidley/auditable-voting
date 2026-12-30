@@ -1072,6 +1072,19 @@ describe("questionnaireOptionARuntime", () => {
     expect(coordinator.getSnapshot()?.paperBallotAdmissions?.[registryKey]?.state).toBe("redeemed");
     voter.refreshIssuanceAndAcceptance();
     expect(voter.getSnapshot()?.credentialReady).toBe(true);
+    voter.updateDraftResponses([{ questionId: "q1", type: "yes_no", answer: "yes" }]);
+    const publish = vi.mocked(publishQuestionnaireBlindResponsePublic);
+    publish.mockResolvedValueOnce({ eventId: "refused", successes: 0, failures: 1, relayResults: [] });
+    await expect(voter.submitVote(["q1"])).rejects.toThrow("No relay accepted");
+    const originalId = voter.getSnapshot()?.submission?.submissionId;
+    expect(originalId).toBeTruthy();
+    const restored = new QuestionnaireOptionAVoterRuntime(signer(voterNpub), electionId);
+    await restored.loginWithSigner(invite);
+    expect(restored.getSnapshot()?.pendingDelivery?.submissionId).toBe(originalId);
+    await restored.submitVote([]);
+    expect(restored.getSnapshot()?.pendingDelivery).toBeNull();
+    expect(publish.mock.calls.at(-1)?.[0].responseId).toBe(originalId);
+    expect(JSON.stringify(restored.getSnapshot()?.submission).includes(registryKey)).toBe(false);
   });
 
   it.each([false, true])("corrects pending ordinary and paper requests without replacing recovery secrets (per-question: %s)", async (perQuestion) => {

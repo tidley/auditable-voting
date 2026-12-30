@@ -870,7 +870,6 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   }, [lockedNotice]);
   const [encryptFreeTextByQuestionId, setEncryptFreeTextByQuestionId] = useState<Record<string, boolean>>({});
   const [submitInFlight, setSubmitInFlight] = useState(false);
-  const [finalSubmissionPublishedElectionId, setFinalSubmissionPublishedElectionId] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [manualResendClockMs, setManualResendClockMs] = useState(() => Date.now());
   const [voterMenuActionsMount, setVoterMenuActionsMount] = useState<HTMLElement | null>(null);
@@ -2823,7 +2822,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       setPaperBallotMasterlistNumber("");
       setOlderCode(false);
       setActiveInvite(null);
-      if (!runtime.getSnapshot()?.credentialReady) setStatus("Request sent. Waiting for your anonymous ballot…");
+      setStatus(null);
       setQuestionnaireStarted(true);
       setRefreshNonce((value) => value + 1);
     } catch (error) {
@@ -3023,11 +3022,14 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       return;
     }
     setSubmitInFlight(true);
-    if (options?.submitAllQuestions) {
-      setFinalSubmissionPublishedElectionId(currentQuestionnaireId);
-    }
+    setStatus(null);
     try {
       await nextPaint();
+      if (deliveryPending) {
+        // Republish the saved submission, preserving its identity and answers.
+        await runtime.submitVote([]);
+        return;
+      }
       const submitQuestionIds = perQuestionMode
         ? options?.submitAllQuestions
           ? questions.map((question) => question.questionId)
@@ -3046,7 +3048,6 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         const submittedCredentialIndexes: number[] = [];
         for (const credentialIndex of proxyCredentialIndexesToSubmit) {
           runtime.updateDraftResponses(buildDraftResponsesForCredential(credentialIndex, submitQuestionIds));
-          publishProvisionalAnswers(submitQuestionIds, credentialIndex);
           await runtime.submitVote(submitRequiredQuestionIds, {
             questionIds: submitQuestionIds,
             credentialIndex,
@@ -3069,7 +3070,6 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         return;
       }
       pushAnswers();
-      publishProvisionalAnswers(submitQuestionIds.length > 0 ? submitQuestionIds : requiredQuestionIds, activeCredentialIndex);
       await runtime.submitVote(
         submitRequiredQuestionIds,
         submitQuestionIds.length > 0
@@ -3098,11 +3098,9 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         submitAllQuestions: Boolean(options?.submitAllQuestions),
         error,
       });
-      if (options?.submitAllQuestions) {
-        setFinalSubmissionPublishedElectionId(null);
-      }
       setStatus(error instanceof Error ? error.message : "Submit failed.");
     } finally {
+      setRefreshNonce((value) => value + 1);
       setSubmitInFlight(false);
     }
   }
@@ -3735,14 +3733,6 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     }
   }, [answerNextPendingKey, currentQuestionnaireId, inviteDropdownOptions, selectedInviteKey]);
   const waitingForCredential = Boolean(snapshot?.blindRequestSent && !snapshot?.credentialReady && !snapshot?.submission);
-  useEffect(() => {
-    if (!snapshot?.credentialReady) {
-      return;
-    }
-    setStatus((current) => current?.startsWith("Admission request sent.")
-      ? "Ballot credential received. You can answer the questions."
-      : current);
-  }, [snapshot?.credentialReady]);
   const manualResendAvailableAtMs = useMemo(
     () => getManualBallotResendAvailableAtMs(snapshot),
     [
@@ -3908,7 +3898,9 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const canViewResults = perQuestionMode
     ? allQuestionResponsesSubmitted
     : Boolean(snapshot?.submission);
-  const finalSubmissionPublished = finalSubmissionPublishedElectionId === currentQuestionnaireId;
+  const deliveryPending = Boolean(snapshot?.pendingDelivery
+    && snapshot.pendingDelivery.submissionId === snapshot.submission?.submissionId
+    && snapshot.submissionAccepted == null && !snapshot.privateSubmissionQueued);
   const previousQuestionIndex = findAdjacentQuestionIndex(activeQuestionIndex, -1);
   const nextQuestionIndex = findAdjacentQuestionIndex(activeQuestionIndex, 1);
   const hasAdjacentQuestion = previousQuestionIndex >= 0 || nextQuestionIndex >= 0;
@@ -3917,8 +3909,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     && nextQuestionIndex < 0;
   const showSubmitFromQuestionNav = isLastQuestionInQuestionNav
     && !allQuestionResponsesSubmitted
-    && !finalSubmissionPublished;
-  const showViewResultsFromQuestionNav = isLastQuestionInQuestionNav && (canViewResults || finalSubmissionPublished);
+    && !deliveryPending;
+  const showViewResultsFromQuestionNav = isLastQuestionInQuestionNav && canViewResults && !deliveryPending;
   const canSubmitFromQuestionNav = showSubmitFromQuestionNav
     && canSubmitNow
     && questionnaireCredentialReady;
@@ -4167,7 +4159,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   useEffect(() => {
     if (completed && lastPage >= 0) setActiveQuestionIndex(lastPage);
   }, [completed, currentQuestionnaireId, lastPage]);
-  const referenceReady = completed && Boolean(displaySubmission)
+  const referenceReady = completed && Boolean(displaySubmission) && !deliveryPending
     && (lastPage < 0 || activeQuestionIndex === lastPage);
   const referenceAccepted = perQuestionMode
     ? acceptedQuestionGroupKeys.has(activeQuestionScopeKey)
@@ -4792,8 +4784,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       <div className='simple-vote-locked-notice'>
         <UiIcon name='info' />
         <div role='status' aria-atomic='true'>
-          <strong>{t("voteAlreadySubmitted")}</strong>
-          <span>{t("submittedAnswerLocked")}</span>
+          <strong>{deliveryPending ? t("deliveryUnconfirmed") : t("voteAlreadySubmitted")}</strong>
+          <span>{deliveryPending ? t("retrySavedBallot") : t("submittedAnswerLocked")}</span>
         </div>
         <UiButton icon='cancel' iconOnly aria-label={t("actionClose")} onPress={() => setLockedNotice(0)} />
       </div>
@@ -4933,7 +4925,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                 <p className='simple-questionnaire-question-progress'>
                   {activeQuestionProgressLabel}
                 </p>
-                {activeQuestionSubmitted ? <SubmittedStateLabel /> : null}
+                {activeQuestionSubmitted && !deliveryPending ? <SubmittedStateLabel /> : null}
               </div>
               <div className='simple-questionnaire-progress-track' aria-hidden='true'>
                 <span style={{ width: activeQuestionProgressPercent }} />
@@ -5028,7 +5020,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                   <small>{previousQuestionIndex >= 0 ? `${t("voterQuestion")} ${previousQuestionIndex + 1}` : t("voterNoPreviousQuestion")}</small>
                 </span>
               </UiButton>
-              <UiButton
+              {!deliveryPending && <UiButton
                 icon={submitInFlight ? "spinner" : showViewResultsFromQuestionNav ? "view" : showSubmitFromQuestionNav ? "send" : "chevronRight"}
                 iconPosition={showViewResultsFromQuestionNav || showSubmitFromQuestionNav ? "start" : "end"}
                 className={`simple-voter-secondary simple-questionnaire-stepper-button simple-questionnaire-stepper-button-next${questionNavForwardHighlighted ? " is-ready" : ""}${showSubmitFromQuestionNav || showViewResultsFromQuestionNav ? " is-submit" : ""}`}
@@ -5059,7 +5051,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                     <small>{nextQuestionIndex >= 0 ? `${t("voterQuestion")} ${nextQuestionIndex + 1}` : t("voterNoNextQuestion")}</small>
                   )}
                 </span>
-              </UiButton>
+              </UiButton>}
               {status ? (
                 <p className='simple-voter-note simple-questionnaire-submit-status' role='status' aria-live='polite'>
                   {status}
@@ -5070,7 +5062,15 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         </div>
       )}
 
-      {!showQuestionnaireLanding && (showVoteActionButton || showAnswerNextButton) ? (
+      {deliveryPending ? (
+        <section className='simple-settings-card' role='status'>
+          <strong>{submitInFlight ? t("voterSubmitting") : t("deliveryUnconfirmed")}</strong>
+          {!submitInFlight && <>
+            <p className='simple-voter-note'>{t("retrySavedBallot")}</p>
+            <UiButton icon='refresh' className='simple-voter-primary' onPress={() => void submit()}>{t("retrySubmission")}</UiButton>
+          </>}
+        </section>
+      ) : !showQuestionnaireLanding && (showVoteActionButton || showAnswerNextButton) ? (
       <div className='simple-voter-action-row simple-voter-action-row-inline simple-optiona-voter-controls'>
         {showVoteActionButton ? (
           <UiButton
@@ -5132,7 +5132,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       {!showQuestionnaireLanding && status && !showQuestionNavigation ? (
         <p className='simple-voter-note' role='status' aria-live='polite'>{status}</p>
       ) : null}
-      {displaySubmission ? (
+      {displaySubmission && !deliveryPending ? (
         <details ref={referenceRef} className='simple-auditor-dropdown simple-vote-receipt-dropdown'>
           <summary className='simple-auditor-dropdown-head simple-vote-receipt-dropdown-head'>
             <span className='simple-vote-receipt-dropdown-title'>

@@ -131,7 +131,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   const [deliveryBundle, setDeliveryBundle] = useState<{ csv: string; count: number; fileName: string; electionId: string; voteUrl: string } | null>(null);
   const [sameMachineTest, setSameMachineTest] = useState(false);
   const [revealed, setRevealed] = useState<Set<number>>(() => new Set());
-  const [expiresAt, setExpiresAt] = useState("");
+  const [expiresAt, setExpiresAt] = useState(() => batchDefaultExpiry());
   const [status, setStatus] = useState("");
   const [delivery, setDelivery] = useState<Record<string, DeliveryResultRow>>({});
   const [senderHealth, setSenderHealth] = useState<SenderHealth | null>(null);
@@ -521,34 +521,13 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
     && !(relayEndpoints.remote && !props.signer);
 
   return <section className="simple-voter-section simple-delivery-panel" aria-label="Resident email admission">
-    <p className="simple-voter-note">{t("importCodes")}</p>
-    <details className="simple-organiser-disclosure">
-      <summary>{t("storagePrivacy")}</summary>
-      <p className="simple-voter-note">{t("privateExport")}</p>
-    </details>
-
-    <details className="simple-organiser-disclosure">
-      <summary>{t("remoteRelay")}</summary>
-      <label className="simple-voter-field">
-        <span>{t("relayUrl")}</span>
-        <input
-          className="simple-voter-input"
-          aria-label="Remote email relay URL"
-          value={relayUrl}
-          onChange={(event) => setRelayUrl(event.target.value)}
-          placeholder="https://mail.example.org"
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </label>
-      <p className="simple-voter-note">{t("trustedRelay")}</p>
-    </details>
+    <h4 className="delivery-step"><span className="simple-organiser-step-number">1</span>{t("addResidents")}</h4>
+    {!rows.length && !hasBundle && <p className="simple-voter-note">{t("noResidents")}</p>
 
     <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label="Resident table actions">
-      <button type="button" className="simple-voter-secondary" disabled={Boolean(issued.length) || hasBundle} onClick={applyDefaults}>{t("setDefaults")}</button>
       <button type="button" className="simple-voter-secondary" onClick={() => importRef.current?.click()}>{t("importList")}</button>
-      <button type="button" className="simple-voter-secondary" disabled={!(hasRows || hasBundle)} onClick={exportCsv}>{t("exportList")}</button>
       <button type="button" className="simple-voter-secondary" disabled={Boolean(issued.length) || hasBundle} onClick={addRow}>{t("addRow")}</button>
+      {hasRows && !issued.length && <button type="button" className="simple-voter-secondary" onClick={exportCsv}>{t("exportList")}</button>}
       <input ref={importRef} type="file" accept=".csv,text/csv" hidden aria-label="Import resident, delivery results, or exported delivery bundle CSV" onChange={(event) => void handleImport(event)} />
     </div>
 
@@ -587,11 +566,45 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         </tr>;
       })}</tbody>
       </table>
-    </div> : !hasBundle ? <p className="simple-voter-note">{t("noResidents")}</p> : null}
+    </div> : null}
 
     {csvErrors.length ? <div className="simple-voter-note" role="alert" aria-label="Resident CSV errors">
       <ul>{csvErrors.map((error) => <li key={error}>{error}</li>)}</ul>
     </div> : null}
+
+    {!hasBundle && rows.length > 0 ? <>
+      <h4 className="delivery-step"><span className="simple-organiser-step-number">2</span>{t("prepareCodes")}</h4>
+      <UiDateTimeField label={t("paperExpiry")} value={expiresAt} onChange={setExpiresAt} isDisabled={Boolean(issued.length)} />
+      <p className="simple-voter-note">{t("localEmailTime")}</p>
+      <div className="simple-voter-action-row simple-voter-action-row-inline">
+        <button type="button" className="simple-voter-secondary" disabled={Boolean(issued.length)} onClick={applyDefaults}>{t("setDefaults")}</button>
+        {!issued.length ? <button type="button" className="simple-voter-primary" disabled={!expiresAt || !hasRows} onClick={() => void generate()}>{t("generateCodes")}</button> : null}
+      </div>
+    </> : null}
+
+    {issued.length || hasBundle ? <>
+      <h4 className="delivery-step"><span className="simple-organiser-step-number">3</span>{t("deliverCodes")}</h4>
+      <p className="simple-voter-note">{t("privateExport")}</p>
+      <div className="simple-voter-action-row">
+        <button type="button" className="simple-voter-secondary" onClick={exportCsv}>{t("exportCodes")}</button>
+      </div>
+    <details className="simple-organiser-disclosure">
+      <summary>{t("remoteRelay")}</summary>
+      <label className="simple-voter-field">
+        <span>{t("relayUrl")}</span>
+        <input
+          className="simple-voter-input"
+          aria-label="Remote email relay URL"
+          value={relayUrl}
+          onChange={(event) => setRelayUrl(event.target.value)}
+          placeholder="https://mail.example.org"
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </label>
+      <p className="simple-voter-note">{t("trustedRelay")}</p>
+    </details>
+    </> : null}
 
     {issued.length || hasBundle ? <div className="simple-voter-note" role='status' aria-label='Delivery readiness'>
       <p>
@@ -646,13 +659,6 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       {senderCheck === "available" && !senderHealth?.transports.length ? <p className="simple-voter-note">{t("senderCredentials")}</p> : null}
     </div> : null}
 
-    {!hasBundle ? <>
-      <UiDateTimeField label={t("paperExpiry")} value={expiresAt} onChange={setExpiresAt} isDisabled={Boolean(issued.length)} />
-      <p className="simple-voter-note">{t("localEmailTime")}</p>
-      <div className="simple-voter-action-row simple-voter-action-row-inline">
-        {!issued.length ? <button type="button" className="simple-voter-secondary" disabled={!expiresAt || !hasRows} onClick={() => void generate()}>{t("generateCodes")}</button> : null}
-      </div>
-    </> : null}
     {status ? <p className="simple-voter-note" role="status">{status}</p> : null}
   </section>;
 }

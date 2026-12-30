@@ -82,7 +82,7 @@ async function generateAdmissionCode(page: Page) {
     buffer: Buffer.from(RESIDENT_CSV, "utf8"),
   });
   await expect(page.getByText("1 resident imported.")).toBeVisible();
-  await page.getByRole("button", { name: "Set defaults", exact: true }).click();
+  await page.getByRole("button", { name: "Use 24 hours", exact: true }).click();
   await page.getByRole("button", { name: "Generate admission codes", exact: true }).click();
   await expect(page.getByLabel(`Code for resident ${MASTER}`, { exact: true })).toBeVisible();
   await page.getByLabel("This is a same-machine test").check();
@@ -140,7 +140,6 @@ test("email admission happy path issues a credential and accepts a vote", async 
   const voter = await voterContext.newPage();
   await installNostrRelay(voter, relay);
   await voter.goto(resident.voteUrl);
-  await voter.getByRole("button", { name: "Start", exact: true }).click({ timeout: 60_000 });
   await enterAdmissionCode(voter, resident.code);
   await voter.getByRole("button", { name: "Yes", exact: true }).click();
   await voter.getByRole("button", { name: "Submit", exact: true }).click({ timeout: 120_000 });
@@ -166,7 +165,9 @@ test("email admission happy path issues a credential and accepts a vote", async 
   expect(redeemed.some((entry) => entry.state === "redeemed")).toBe(true);
 
   await coordinator.getByRole("navigation", { name: "Questionnaire navigation" }).getByRole("button", { name: "Results", exact: true }).click();
-  await expect(coordinator.getByText(/1 of 1 responses|1 response/i).first()).toBeVisible({ timeout: 120_000 });
+  await expect(coordinator.getByLabel("Live status")).toContainText("1/1 accepted (100%)", { timeout: 120_000 });
+  await coordinator.getByRole("button", { name: "Close & Publish" }).click();
+  await expect(coordinator.getByRole("dialog", { name: "Close and publish?" })).toBeVisible();
 
   await voterContext.close();
   await coordinatorContext.close();

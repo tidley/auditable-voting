@@ -118,7 +118,7 @@ Observers can independently check:
 - whether the published tally matches the accepted public ballots
 - encrypted answer details automatically in Organiser when the local organiser key is available, or in Observer when the matching organiser `nsec` is deliberately entered
 
-While a questionnaire is live, provisional answers are shown as live. A submitted public ballot is shown as published immediately because the voter cannot change it. The final public result summary remains the auditable closing record. Results default to a plain, human-readable view — total counts and a per-question demographic breakdown (such as community/country tallies) — with the verifiable re-foldable result hash and downloadable CSV pack kept behind a "Verification pack (auditors)" link for auditors. Both presentations derive from the same published numbers.
+Organisers can close an open round under Results → Close & Publish. The Guardian dot only appears when a previously active delegation loses its active status. Results and Observer show accepted ballots separately from provisional answers. If delivery is unconfirmed, choose Retry submission on the same device to resend the saved ballot without another admission code. A relay acknowledgement alone does not establish acceptance. The final public result summary remains the auditable closing record. Results default to a plain, human-readable view — total counts and a per-question demographic breakdown (such as community/country tallies) — with the verifiable re-foldable result hash and downloadable CSV pack kept behind a "Verification pack (auditors)" link for auditors. Both presentations derive from the same published numbers.
 
 ## Trust model
 

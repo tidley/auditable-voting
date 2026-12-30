@@ -214,7 +214,7 @@ Expected:
    ```
 
    The header is required. Import is all-or-nothing.
-5. Optionally edit rows or add rows. Use **Set defaults** for an expiry.
+5. Optionally edit rows or add rows. Use **Use 24 hours** for an expiry.
 6. Select **Generate admission codes**.
 7. Review masked codes. **Reveal** and **Copy** are deliberate per-resident
    actions.

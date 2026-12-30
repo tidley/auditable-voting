@@ -1860,6 +1860,14 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
     delegatedWorkerNpub: activeGuardian?.workerNpub ?? "", activeWorkerDelegation: activeGuardian,
     workerStatusNow: nowMs, selectedWorkerStatus: guardianInbox.availableWorkerStatuses.find((s) => s.workerNpub === activeGuardian?.workerNpub),
   });
+  const delegationId = activeGuardian?.delegationId;
+  const [seenActiveDelegation, setSeenActiveDelegation] = useState<string>();
+  useEffect(() => {
+    if (!delegationId || sidebarSignal.connectionTone === "active") {
+      setSeenActiveDelegation(delegationId);
+    }
+  }, [delegationId, sidebarSignal.connectionTone]);
+  const guardianLost = delegationId && seenActiveDelegation === delegationId && sidebarSignal.connectionTone !== "active";
   const handleSwitchToBrowserOnly = useCallback(async () => {
     const electionId = optionAElectionId.trim();
     if (!electionId) {
@@ -9062,7 +9070,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
             className={`simple-coordinator-nav-button${activeTab === 'proxy' ? ' is-active' : ''}`}
             onPress={() => selectTab('proxy')}>
             <span className='simple-organiser-step-number' aria-hidden='true'>2</span>{t("guardian")}
-            <span className='guardian-dot' data-tone={sidebarSignal.connectionTone} aria-hidden='true' />
+            {guardianLost ? <span className='guardian-dot' data-tone={sidebarSignal.connectionTone} aria-hidden='true' /> : null}
           </UiButton>
           <span id='guardian-sidebar-status' hidden>{t(sidebarSignal.delegationStatusLabel)}</span>
           <UiButton icon={false} aria-current={activeTab === 'participants' && participantNavSection === 'voters' ? 'step' : undefined} className={`simple-coordinator-nav-button${activeTab === 'participants' && participantNavSection === 'voters' ? ' is-active' : ''}`} onPress={() => {
@@ -9209,8 +9217,6 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
               onIssuerStatusChange={setIssuerStatus}
               onResponseDetailsChange={handleCoordinatorResponseDetailsChange}
               onOpenObserver={onOpenObserver}
-              onPrimaryPublishActionChange={handleQuestionnairePrimaryPublishActionChange}
-              primaryPublishActionSignal={primaryPublishActionSignal}
               onStatusChange={updateQuestionnaireRosterAnnouncement}
             />
             <div hidden={participantNavSection !== 'voters'}>

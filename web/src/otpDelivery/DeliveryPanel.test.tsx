@@ -67,8 +67,8 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     expect(document.querySelectorAll("input[type='file']")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Import" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Set defaults" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    expect(screen.queryByLabelText("Code expiry")).toBeNull();
 
     await importCsv(VALID_CSV);
     expect(await screen.findByText("2 residents imported.")).toBeTruthy();
@@ -107,7 +107,7 @@ describe("Resident email admission", () => {
     const props = makeProps();
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(VALID_CSV);
-    await userEvent.click(screen.getByRole("button", { name: "Set defaults" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use 24 hours" }));
     expect(await screen.findByText("Default expiry set to 24 hours from now.")).toBeTruthy();
     expect((screen.getByLabelText("Code expiry") as HTMLInputElement).value).not.toBe("");
     expect(screen.getByRole("table", { name: "Residents" }).querySelectorAll("tbody tr")).toHaveLength(2);
@@ -139,7 +139,7 @@ describe("Resident email admission", () => {
     expect(props.onAdmissionsChanged).toHaveBeenCalledOnce();
     expect((screen.getByLabelText("Email for row resident-row-1") as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByLabelText("Code expiry") as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByRole("button", { name: "Set defaults" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Use 24 hours" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Add row" })).toHaveProperty("disabled", true);
 
     const row = screen.getByLabelText("Code for resident 101");
@@ -163,7 +163,7 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv([CSV_HEADER, '101,alice@example.org,,"Smith, Alice"', "102,bob@example.org,,Bob Jones"].join("\n"));
     await generateAdmissions();
-    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export codes" }));
 
     const csv = await latestCsv();
     const lines = csv.split("\n");
@@ -290,7 +290,7 @@ describe("Resident email admission", () => {
     await generateAdmissions();
     expect(await screen.findByText(/Sender offline/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Send emails" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Export codes" })).toBeTruthy();
   });
 
   it("shows cashu cost, daily-cap and not-attempted status from the local sender", async () => {
@@ -423,9 +423,10 @@ describe("Resident email admission", () => {
     }));
     const props = makeProps();
     render(<DeliveryPanel {...props} runtime={props.runtime as never} signer={signer} />);
-    fireEvent.change(screen.getByLabelText("Remote email relay URL"), { target: { value: "https://relay.test" } });
     await importCsv(VALID_CSV);
     await generateAdmissions();
+    fireEvent.change(screen.getByLabelText("Remote email relay URL"), { target: { value: "https://relay.test" } });
+
     expect(await screen.findByText(/Sending through/)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Send emails" }));
     expect(await screen.findByText("Email delivery: 2 sent, 0 already sent, 0 failed.")).toBeTruthy();

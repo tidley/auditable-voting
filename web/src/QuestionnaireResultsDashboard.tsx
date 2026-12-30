@@ -284,43 +284,16 @@ export default function QuestionnaireResultsDashboard({
     );
     return new Map(summaries.map((summary) => [summary.questionId, summary]));
   }, [questionnaire?.questions, responseDetails]);
-  const provisionalDeltaQuestionSummaryById = useMemo(() => {
+  const { summaries: provisionalDeltaQuestionSummaryById, answerCount: provisionalPendingResponseCount } = useMemo(() => {
+    // A delayed provisional event can be timestamped after the final ballot.
+    const acceptedAuthors = new Set(responseDetails.filter((entry) => entry.accepted)
+      .map((entry) => entry.response.authorPubkey.trim()).filter(Boolean));
     return buildPendingProvisionalQuestionSummaries(
       questionnaire?.questions ?? [],
-      provisionalResponseDetails,
+      provisionalResponseDetails.filter((entry) => !acceptedAuthors.has(entry.response.authorPubkey.trim())),
       acceptedQuestionLatestAtById,
     );
-  }, [acceptedQuestionLatestAtById, provisionalResponseDetails, questionnaire?.questions]);
-  const provisionalPendingResponseCount = useMemo(
-    () => sumQuestionSummaryResponseCounts([...provisionalDeltaQuestionSummaryById.values()]),
-    [provisionalDeltaQuestionSummaryById],
-  );
-  const pendingFinalResponseDetails = useMemo<QuestionnaireResultsDashboardResponseDetail[]>(
-    () => [],
-    [],
-  );
-  const pendingFinalAcceptedCount = useMemo(
-    () => pendingFinalResponseDetails.filter((entry) => entry.accepted).length,
-    [pendingFinalResponseDetails],
-  );
-  const pendingFinalRejectedCount = useMemo(
-    () => pendingFinalResponseDetails.filter((entry) => !entry.accepted).length,
-    [pendingFinalResponseDetails],
-  );
-  const pendingLiveAcceptedCount = pendingFinalAcceptedCount + provisionalPendingResponseCount;
-  const pendingLiveRejectedCount = pendingFinalRejectedCount;
-  const pendingLiveTotalCount = pendingLiveAcceptedCount + pendingLiveRejectedCount;
-  const pendingLiveQuestionSummaryById = useMemo(() => {
-    const summaries = buildLoadedQuestionSummaries(
-      questionnaire?.questions ?? [],
-      pendingFinalResponseDetails.filter((entry) => entry.accepted),
-    );
-    const merged = new Map(summaries.map((summary) => [summary.questionId, summary]));
-    for (const [questionId, provisionalSummary] of provisionalDeltaQuestionSummaryById) {
-      merged.set(questionId, addQuestionSummaries(merged.get(questionId), provisionalSummary));
-    }
-    return merged;
-  }, [pendingFinalResponseDetails, provisionalDeltaQuestionSummaryById, questionnaire?.questions]);
+  }, [acceptedQuestionLatestAtById, provisionalResponseDetails, questionnaire?.questions, responseDetails]);
   const effectiveQuestionSummaries = useMemo(() => {
     if (publishedTotalsAvailable) {
       return questionSummaries;
@@ -412,24 +385,15 @@ export default function QuestionnaireResultsDashboard({
     ? `${Math.round(displayValidityPercentNumber)}%`
     : "0%";
   const publishedProgressLabel = `${displayValidCount}/${displayTotalCount || 0} ${t("acceptedShort")} (${displayValidityPercentLabel})`;
-  const loadedTotalPercent = displayTotalCount > 0
-    ? Math.round((loadedTotalCount / displayTotalCount) * 100)
-    : loadedTotalCount > 0 ? 100 : 0;
   const loadedAcceptedPercent = loadedTotalCount > 0
     ? Math.round((loadedAcceptedCount / loadedTotalCount) * 100)
     : 0;
   const loadedProgressLabel = `${loadedAcceptedCount}/${loadedTotalCount || 0} ${t("acceptedShort")} (${loadedAcceptedPercent}%)`;
-  const loadedTotalLabel = `${t("loaded")}: ${loadedTotalCount} (${loadedTotalPercent}%)`;
-  const loadedAcceptedLabel = `${t("accepted")}: ${loadedAcceptedCount} (${loadedAcceptedPercent}%)`;
-  const loadedResponsesLabel = `${loadedTotalLabel} · ${loadedAcceptedLabel}${loadedRejectedCount > 0 ? ` · ${t("invalid")}: ${loadedRejectedCount}` : ""}`;
-  const visibleTotalCount = publishedTotalsAvailable
-    ? displayTotalCount + pendingLiveTotalCount
-    : loadedTotalCount + provisionalPendingResponseCount;
-  const visibleProgressLabel = pendingLiveTotalCount > 0
-    ? `${publishedTotalsAvailable ? publishedProgressLabel : loadedProgressLabel} · ${pendingLiveAcceptedCount} ${t("pendingShort")}`
-    : publishedTotalsAvailable
-      ? publishedProgressLabel
-      : loadedProgressLabel;
+  const visibleTotalCount = publishedTotalsAvailable ? displayTotalCount : loadedTotalCount;
+  const visibleProgressLabel = publishedTotalsAvailable ? publishedProgressLabel : loadedProgressLabel;
+  const provisionalLabel = !publishedTotalsAvailable && provisionalPendingResponseCount > 0
+    ? <small className="simple-provisional-count">{t("provisionalAnswers")} · {provisionalPendingResponseCount}</small>
+    : null;
   const closingStatus = getClosingStatus(questionnaire);
   const questionnaireDescription = questionnaire?.description?.trim() ?? "";
   const isSessionVariant = variant === "session";
@@ -616,7 +580,7 @@ export default function QuestionnaireResultsDashboard({
               : getSummaryVisibleResponseCount(summary));
           const pendingSummary = getCompatiblePendingSummary(
             summary,
-            pendingLiveQuestionSummaryById.get(summary.questionId) ?? (!publishedTotalsAvailable ? summary : undefined),
+            provisionalDeltaQuestionSummaryById.get(summary.questionId),
           );
           return (
             <article key={`${summary.questionId}:${summary.answerType}`} className='simple-auditor-question-card simple-session-question-card'>
@@ -678,7 +642,7 @@ export default function QuestionnaireResultsDashboard({
     <div className='simple-session-results-summary' aria-label='Questionnaire result summary'>
       <span><Users aria-hidden='true' /><strong>{loadedTotalCount}</strong><small>{t("responses")}</small></span>
       <span><CircleCheck aria-hidden='true' /><strong>{loadedAcceptedCount}</strong><small>{t("acceptedVotes")}</small></span>
-      <span><Activity aria-hidden='true' /><strong>{pendingLiveAcceptedCount}</strong><small>{t("provisional")}</small></span>
+      <span><Activity aria-hidden='true' /><strong>{provisionalPendingResponseCount}</strong><small>{t("provisionalAnswers")}</small></span>
     </div>
   );
   const submittedVotesContent = questionnaire ? (
@@ -831,11 +795,11 @@ export default function QuestionnaireResultsDashboard({
             {actions ? <div className='simple-session-results-actions'>{actions}</div> : null}
             <div className='simple-session-live-status' aria-label='Live status'>
               <span className='simple-session-live-status-value'>
-                {pendingLiveTotalCount > 0 ? visibleProgressLabel : publishedTotalsAvailable ? publishedProgressLabel : loadedResponsesLabel}
+                {visibleProgressLabel}{provisionalLabel}
               </span>
               <StackedResultBar
                 finalValue={publishedTotalsAvailable ? displayValidCount : loadedAcceptedCount}
-                pendingValue={pendingLiveAcceptedCount}
+                pendingValue={0}
                 maxValue={Math.max(visibleTotalCount, 1)}
               />
             </div>
@@ -918,11 +882,11 @@ export default function QuestionnaireResultsDashboard({
                   <p className='simple-auditor-summary-label'>{t("responses")}</p>
                   <StackedResultBar
                     finalValue={publishedTotalsAvailable ? displayValidCount : loadedAcceptedCount}
-                    pendingValue={pendingLiveAcceptedCount}
+                    pendingValue={0}
                     maxValue={Math.max(visibleTotalCount, 1)}
                   />
                   <p className='simple-auditor-status-value'>
-                    {visibleProgressLabel}
+                    {visibleProgressLabel}{provisionalLabel}
                   </p>
                 </section>
                 <section className='simple-auditor-status-card simple-auditor-status-card-wide'>
@@ -1593,6 +1557,7 @@ function buildPendingProvisionalQuestionSummaries(
   acceptedLatestAtByQuestionId: Map<string, number>,
 ) {
   const summaries = new Map<string, QuestionnaireResultQuestionSummary>();
+  let answerCount = 0;
   for (const question of questions) {
     const latestAcceptedAt = acceptedLatestAtByQuestionId.get(question.questionId) ?? 0;
     const candidateResponses = provisionalResponses
@@ -1637,10 +1602,11 @@ function buildPendingProvisionalQuestionSummaries(
     }));
     const summary = buildLoadedQuestionSummaries([question], pendingResponses)[0];
     if (summary && questionSummaryHasVisibleValue(summary)) {
+      answerCount += pendingCount;
       summaries.set(question.questionId, summary);
     }
   }
-  return summaries;
+  return { summaries, answerCount };
 }
 
 function getCompatiblePendingSummary(
@@ -1727,10 +1693,6 @@ function mergeRankCounts(
 function questionSummaryHasVisibleValue(summary: QuestionnaireResultQuestionSummary) {
   return getSummaryVisibleResponseCount(summary) > 0
     || (summary.answerType === "rank" && Object.values(summary.optionScores).some((score) => score > 0));
-}
-
-function sumQuestionSummaryResponseCounts(summaries: QuestionnaireResultQuestionSummary[]) {
-  return summaries.reduce((sum, summary) => sum + getSummaryVisibleResponseCount(summary), 0);
 }
 
 function getSummaryVisibleResponseCount(summary: QuestionnaireResultQuestionSummary) {
