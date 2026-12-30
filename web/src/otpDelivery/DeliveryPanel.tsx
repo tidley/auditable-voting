@@ -522,7 +522,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
 
   return <section className="simple-voter-section simple-delivery-panel" aria-label="Resident email admission">
     <h4 className="delivery-step"><span className="simple-organiser-step-number">1</span>{t("addResidents")}</h4>
-    {!rows.length && !hasBundle && <p className="simple-voter-note">{t("noResidents")}</p>
+    {!rows.length && !hasBundle && <p className="simple-voter-note">{t("noResidents")}</p>}
 
     <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label="Resident table actions">
       <button type="button" className="simple-voter-secondary" onClick={() => importRef.current?.click()}>{t("importList")}</button>
@@ -588,8 +588,8 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       <div className="simple-voter-action-row">
         <button type="button" className="simple-voter-secondary" onClick={exportCsv}>{t("exportCodes")}</button>
       </div>
-    <details className="simple-organiser-disclosure">
-      <summary>{t("remoteRelay")}</summary>
+      <details className="simple-organiser-disclosure">
+        <summary>{t("remoteRelay")}</summary>
       <label className="simple-voter-field">
         <span>{t("relayUrl")}</span>
         <input
@@ -603,7 +603,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         />
       </label>
       <p className="simple-voter-note">{t("trustedRelay")}</p>
-    </details>
+      </details>
     </> : null}
 
     {issued.length || hasBundle ? <div className="simple-voter-note" role='status' aria-label='Delivery readiness'>

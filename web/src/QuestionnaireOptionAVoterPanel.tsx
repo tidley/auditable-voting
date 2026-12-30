@@ -3908,7 +3908,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     && hasAdjacentQuestion
     && nextQuestionIndex < 0;
   const showSubmitFromQuestionNav = isLastQuestionInQuestionNav
-    && !allQuestionResponsesSubmitted
+    && !canViewResults
     && !deliveryPending;
   const showViewResultsFromQuestionNav = isLastQuestionInQuestionNav && canViewResults && !deliveryPending;
   const canSubmitFromQuestionNav = showSubmitFromQuestionNav
@@ -4042,14 +4042,14 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       tokenRequested: Boolean(snapshotForTarget?.blindRequestSent),
       tokenReceived: Boolean(snapshotForTarget?.credentialReady),
       responseReady: canSubmitNow,
-      responsePublished: perQuestionMode
+      responsePublished: !deliveryPending && (perQuestionMode
         ? allQuestionResponsesSubmitted
-        : Boolean(snapshotForTarget?.submission),
+        : Boolean(snapshotForTarget?.submission)),
       responseSubmittedCount: perQuestionMode
         ? Object.keys(snapshotForTarget?.submissions ?? {}).length
         : snapshotForTarget?.submission ? 1 : 0,
       submitButtonPresent: true,
-      submitButtonVisible: !settingsMode && showVoteActionButton,
+      submitButtonVisible: !settingsMode && showVoteActionButton && !deliveryPending,
       submitButtonDisabled: submitInFlight || !(canSubmitNow || canAdvanceQuestionBeforeSubmit || responseSubmittedForCurrentQuestionnaire || allQuestionResponsesSubmitted),
       submitButtonText: debugSubmitButtonText,
       perQuestionMode,
@@ -4112,6 +4112,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     currentQuestionnaireId,
     electionId,
     flags.canSubmitVote,
+    deliveryPending,
     latestAnnouncedQuestionnaireId,
     linkedContextElectionId,
     props.autoSignerLogin,
