@@ -37,7 +37,7 @@ There are two parts:
 
 The browser never receives SMTP credentials. The companion holds them in its
 process environment and calls the provider. The static site alone cannot send
-email; **Export** remains the fallback.
+email; **Export codes** remains the fallback.
 
 The companion serves the local app and exposes a same-origin `/__email` API on
 `127.0.0.1:4319`. It rejects non-loopback hosts and origins.
@@ -214,7 +214,7 @@ Expected:
    ```
 
    The header is required. Import is all-or-nothing.
-5. Optionally edit rows or add rows. Use **Use 24 hours** for an expiry.
+5. Optionally edit rows or add rows. Check the prefilled expiry. **Use 24 hours** resets it.
 6. Select **Generate admission codes**.
 7. Review masked codes. **Reveal** and **Copy** are deliberate per-resident
    actions.
@@ -234,7 +234,7 @@ separate test, or deliberately clear the sender state.
 The hosted static app cannot reach `127.0.0.1`. If codes were generated there,
 do not reload that page before exporting.
 
-1. Select **Export** to download the admission bundle.
+1. Select **Export codes** to download the admission bundle.
 2. Open the local coordinator origin.
 3. Select **Import** and choose the exported bundle. The UI loads the exact
    registered codes and enables **Send emails** without registering replacement
@@ -389,15 +389,20 @@ may still be valid.
 
 ### Voter stuck on “Waiting for ballot credential”
 
-This is an issuer problem, not email delivery:
+After code entry, check the issuer and the relay connection. Possible causes include
 
 - the coordinator delegated to a worker key that is not running;
 - the worker is not reachable on the configured relays;
 - the organiser tab is closed in Browser-only mode.
 
-Check the Guardian heartbeat, worker logs and relay set. Use a fresh admission
-code and a fresh voter session after fixing the issuer. The old pending request
-may be addressed to the old key.
+Keep the voter’s original browser profile and identity. Check the intended issuer,
+Guardian heartbeat, worker logs and relay set. Guardian receives the delegation and the round configuration separately. If no relay acknowledges the configuration after the automatic retry, keep Guardian running and choose **Retry configuration**. **Configuration sent** means a relay acknowledged it. Look for `worker election config applied` in the terminal to confirm receipt for this round.
+
+Restore the original issuer where possible. Check that the original request ID is preserved on retry. A redeemed code is bound to the voter identity. Avoid generating a second batch or clearing browser data.
+
+### Delivery unconfirmed after Submit
+
+If you see **Ballot delivery unconfirmed**, use **Retry submission** in the same browser with the same identity. This resends the saved ballot. Keep your original admission code and browser data private. In **Observer**, find the questionnaire by ID or organiser. Open **Submitted Votes** and filter by the short code or the three words from **Vote reference**. For private batches, wait for release before looking for the public record.
 
 ### Rate limits
 

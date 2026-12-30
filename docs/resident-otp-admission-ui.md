@@ -30,7 +30,7 @@ provider delivery; see [`docs/otp-delivery.md`](otp-delivery.md).
    cover records absent from the file. **Export** before generation downloads
    the resident contact CSV. After generation **Export codes** downloads the sensitive
    exact-code bundle.
-3. Select **Use 24 hours** to apply a 24-hour future expiry, or use the date
+3. Check the prefilled expiry. Choose **Use 24 hours** to reset it or use the date
    picker to choose another local expiry. The browser converts it to an ISO UTC
    timestamp.
 4. Generate admissions in one batch. `createPaperBallotAdmissionSheet()` creates

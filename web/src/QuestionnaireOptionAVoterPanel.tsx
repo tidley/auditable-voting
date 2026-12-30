@@ -4149,10 +4149,9 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     ?? null;
   const credentialIssuerNpub = issueBlindTokensWorker?.workerNpub?.trim() || coordinatorNpub;
   const credentialIssuerIsProxy = Boolean(issueBlindTokensWorker?.workerNpub?.trim());
-  const credentialIssuerName = credentialIssuerIsProxy ? "audit proxy" : "organiser";
-  const credentialIssuerLabel = credentialIssuerNpub ? deriveActorDisplayId(credentialIssuerNpub) : "Unknown";
-  const decisionActorName = credentialIssuerIsProxy ? "audit proxy" : "organiser";
-  const coordinatorLabel = coordinatorNpub ? deriveActorDisplayId(coordinatorNpub) : "Unknown";
+  const credentialIssuerName = credentialIssuerIsProxy ? t("auditProxyLabel") : t("roleOrganiser").toLowerCase();
+  const credentialIssuerLabel = credentialIssuerNpub ? deriveActorDisplayId(credentialIssuerNpub) : t("unknownValue");
+  const coordinatorLabel = coordinatorNpub ? deriveActorDisplayId(coordinatorNpub) : t("unknownValue");
   const displaySubmission = activeQuestionSubmission ?? null;
   const completed = !settingsMode && (perQuestionMode ? allQuestionResponsesSubmitted : responseSubmittedForCurrentQuestionnaire);
   const lastPage = questions.length - 1;
@@ -4175,17 +4174,17 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const submittedQuestionnaireId = displaySubmission?.payload?.electionId
     || displaySubmission?.electionId
     || statusQuestionnaireId;
-  const requestStateText = snapshot?.blindRequestSent ? "Sent" : "Not sent";
+  const requestStateText = snapshot?.blindRequestSent ? t("sent") : t("notSent");
   const requestId = snapshot?.blindRequest?.requestId ?? "";
   const credentialRequestSentAt = snapshot?.blindRequest?.lastSentAt ?? snapshot?.blindRequestSentAt ?? "";
   const credentialRequestSentLabel = credentialRequestSentAt && Number.isFinite(Date.parse(credentialRequestSentAt))
     ? new Date(credentialRequestSentAt).toLocaleString()
     : "";
   const credentialStateText = snapshot?.credentialReady
-    ? "Received"
+    ? t("receivedValue")
     : snapshot?.blindRequestSent
-      ? `Waiting for ${credentialIssuerName}`
-      : "Not requested";
+      ? t("waitingForIssuer").replace("{issuer}", credentialIssuerName)
+      : t("notRequested");
   const issuerDiagnostics = [
     `questionnaire: ${electionId || "unknown"}`,
     `coordinator: ${coordinatorNpub || "unknown"}`,
@@ -4200,12 +4199,12 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     : snapshot?.submissionAccepted === false
       ? t("voterRejected")
       : snapshot?.submission
-        ? `Waiting for ${decisionActorName}`
+        ? t("waitingForIssuer").replace("{issuer}", credentialIssuerName)
         : t("voterNotSubmitted");
   const submittedMarkerNpub = displaySubmission?.responseNpub
     ?? displaySubmission?.invitedNpub
     ?? (!perQuestionMode ? snapshot?.responseNpub ?? "" : "");
-  const submittedMarkerLabel = submittedMarkerNpub ? deriveActorDisplayId(submittedMarkerNpub) : "Unknown";
+  const submittedMarkerLabel = submittedMarkerNpub ? deriveActorDisplayId(submittedMarkerNpub) : t("unknownValue");
   const submittedMarkerWords = submittedMarkerNpub ? deriveIdentityWords(submittedMarkerNpub) : "";
   const receiptStatusLabel = snapshot?.privateSubmissionQueued
     ? t("voterQueuedPrivately")
@@ -4215,7 +4214,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const submittedAtLabel = displaySubmission?.submittedAt
     ? new Date(displaySubmission.submittedAt).toLocaleString()
     : "";
-  const submittedMarkerWordsLabel = submittedMarkerWords || "Not available";
+  const submittedMarkerWordsLabel = submittedMarkerWords || t("unavailableValue");
   const proxyReceiptScopeKeys = new Set(
     perQuestionMode
       ? credentialIndexes.flatMap((credentialIndex) => (
@@ -4254,10 +4253,10 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         return {
           key: submission.submissionId,
           credentialIndex,
-          submittedAt: submission.submittedAt ? new Date(submission.submittedAt).toLocaleString() : "Recorded locally",
+          submittedAt: submission.submittedAt ? new Date(submission.submittedAt).toLocaleString() : t("localRecord"),
           npub,
-          npubLabel: npub ? deriveActorDisplayId(npub) : "Unknown",
-          words: npub ? deriveIdentityWords(npub) : "Not available",
+          npubLabel: npub ? deriveActorDisplayId(npub) : t("unknownValue"),
+          words: npub ? deriveIdentityWords(npub) : t("unavailableValue"),
         };
       })
       .sort((left, right) => left.credentialIndex - right.credentialIndex)
@@ -4389,7 +4388,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                   tabIndex={0}
                   aria-label={questionSubmitted
                     ? `${option.label} ranked #${rankedIndex + 1}`
-                    : `Remove ${option.label} as #${rankedIndex + 1}`}
+                    : t("rankRemoveOption").replace("{n}", String(rankedIndex + 1)).replace("{option}", () => option.label)}
                   aria-disabled={questionSubmitted}
                   onClick={() => {
                     if (questionSubmitted) {
@@ -4412,7 +4411,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                       <span>{option.label}</span>
                     </span>
                     {questionSubmitted ? null : (
-                      <span className='simple-questionnaire-rank-remove-prefix'>Remove as #{rankedIndex + 1}</span>
+                      <span className='simple-questionnaire-rank-remove-prefix'>{t("rankRemove").replace("{n}", String(rankedIndex + 1))}</span>
                     )}
                   </span>
                   {questionSubmitted ? null : (
@@ -4429,7 +4428,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                           moveRankedAnswer(question.questionId, option.optionId, -1, credentialIndex);
                         }}
                         isDisabled={rankedIndex === 0}
-                        aria-label='Move up'
+                        aria-label={t("moveRankUp")}
                       />
                       <UiButton
                         icon='downloadLine'
@@ -4439,7 +4438,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                           moveRankedAnswer(question.questionId, option.optionId, 1, credentialIndex);
                         }}
                         isDisabled={rankedIndex === ranked.length - 1}
-                        aria-label='Move down'
+                        aria-label={t("moveRankDown")}
                       />
                     </div>
                   )}
@@ -4459,7 +4458,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                 >
                   <span className='simple-questionnaire-rank-add-option'>{option.label}</span>
                   {questionSubmitted ? null : (
-                    <span className='simple-questionnaire-rank-add-prefix'>Add as #{ranked.length + 1}</span>
+                    <span className='simple-questionnaire-rank-add-prefix'>{t("rankAdd").replace("{n}", String(ranked.length + 1))}</span>
                   )}
                 </UiButton>
               ))}
@@ -4492,18 +4491,18 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     );
   }
   const advancedReceiptRows = [
-    { label: "Questionnaire ID", value: submittedQuestionnaireId },
-    { label: "Submission ID", value: displaySubmission?.submissionId ?? null },
-    { label: "Anonymous identity npub", value: submittedMarkerNpub || null },
-    { label: "Token commitment", value: displaySubmission?.tokenCommitment ?? null },
-    { label: "Response nullifier", value: displaySubmission?.nullifier ?? null },
-    { label: "Credential signature", value: displaySubmission?.credential ?? null },
-    { label: "Credential bundle size", value: displaySubmission?.credentialBundle?.length ?? null },
-    { label: "Blind signing key", value: displaySubmission?.blindSigningKeyId ?? null },
-    { label: "Request ID", value: activeQuestionRequest?.requestId ?? snapshot?.blindRequest?.requestId ?? null },
-    { label: "Credential ID", value: activeQuestionIssuance?.issuanceId ?? snapshot?.blindIssuance?.issuanceId ?? null },
-    { label: "Submitted at", value: displaySubmission?.submittedAt ?? null },
-    { label: "Decision time", value: snapshot?.submissionAcceptedAt ?? null },
+    { label: t("questionId"), value: submittedQuestionnaireId },
+    { label: t("submissionId"), value: displaySubmission?.submissionId ?? null },
+    { label: t("anonymousNpub"), value: submittedMarkerNpub || null },
+    { label: t("tokenCommitment"), value: displaySubmission?.tokenCommitment ?? null },
+    { label: t("responseNullifier"), value: displaySubmission?.nullifier ?? null },
+    { label: t("credentialSignature"), value: displaySubmission?.credential ?? null },
+    { label: t("bundleSize"), value: displaySubmission?.credentialBundle?.length ?? null },
+    { label: t("blindSigningKey"), value: displaySubmission?.blindSigningKeyId ?? null },
+    { label: t("requestIdLabel"), value: activeQuestionRequest?.requestId ?? snapshot?.blindRequest?.requestId ?? null },
+    { label: t("credentialIdLabel"), value: activeQuestionIssuance?.issuanceId ?? snapshot?.blindIssuance?.issuanceId ?? null },
+    { label: t("submittedTime"), value: displaySubmission?.submittedAt ?? null },
+    { label: t("decisionTime"), value: snapshot?.submissionAcceptedAt ?? null },
   ];
   const voterIdentityForDetails = snapshot?.invitedNpub?.trim()
     || signedInNpub.trim()
@@ -4511,52 +4510,52 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     || "";
   const hasBallotDetailsContext = Boolean(statusQuestionnaireId || snapshot || activeInvite || selectedInviteForElection);
   const ballotDetailRows = [
-    { label: "Questionnaire ID", value: statusQuestionnaireId || "Missing" },
-    { label: "Questionnaire title", value: questionnaireTitle.trim() || null },
+    { label: t("questionId"), value: statusQuestionnaireId || t("missingValue") },
+    { label: t("roundTitle"), value: questionnaireTitle.trim() || null },
     {
-      label: "Organiser identity",
-      value: coordinatorNpub ? `${coordinatorLabel} (${coordinatorNpub})` : "Unknown",
+      label: t("organiserIdentity"),
+      value: coordinatorNpub ? `${coordinatorLabel} (${coordinatorNpub})` : t("unknownValue"),
     },
     {
-      label: "Ballot credential issuer",
-      value: credentialIssuerNpub ? `${credentialIssuerName} ${credentialIssuerLabel} (${credentialIssuerNpub})` : "Unknown",
+      label: t("issuerName"),
+      value: credentialIssuerNpub ? `${credentialIssuerName} ${credentialIssuerLabel} (${credentialIssuerNpub})` : t("unknownValue"),
     },
     {
-      label: "Voter identity",
-      value: voterIdentityForDetails ? `${deriveActorDisplayId(voterIdentityForDetails)} (${voterIdentityForDetails})` : "Not confirmed",
+      label: t("voterIdentity"),
+      value: voterIdentityForDetails ? `${deriveActorDisplayId(voterIdentityForDetails)} (${voterIdentityForDetails})` : t("notConfirmed"),
     },
-    { label: "Identity confirmed", value: Boolean(snapshot?.loginVerified) },
-    { label: "Ballot request", value: requestStateText },
-    { label: "Request ID", value: snapshot?.blindRequest?.requestId ?? "Not created" },
-    { label: "Request created", value: snapshot?.blindRequest?.createdAt ?? "Not recorded" },
-    { label: "Request sent", value: snapshot?.blindRequestSentAt ?? snapshot?.blindRequest?.lastSentAt ?? "Not sent" },
-    { label: "Ballot credential", value: credentialStateText },
-    { label: "Credential ID", value: snapshot?.blindIssuance?.issuanceId ?? "Not received" },
-    { label: "Credential issued", value: snapshot?.blindIssuance?.issuedAt ?? "Not recorded" },
+    { label: t("identityConfirmed"), value: Boolean(snapshot?.loginVerified) },
+    { label: t("ballotRequestLabel"), value: requestStateText },
+    { label: t("requestIdLabel"), value: snapshot?.blindRequest?.requestId ?? t("notCreated") },
+    { label: t("requestCreated"), value: snapshot?.blindRequest?.createdAt ?? t("notRecorded") },
+    { label: t("requestSent"), value: snapshot?.blindRequestSentAt ?? snapshot?.blindRequest?.lastSentAt ?? t("notSent") },
+    { label: t("ballotCredential"), value: credentialStateText },
+    { label: t("credentialIdLabel"), value: snapshot?.blindIssuance?.issuanceId ?? t("notReceived") },
+    { label: t("credentialIssued"), value: snapshot?.blindIssuance?.issuedAt ?? t("notRecorded") },
     {
-      label: "Blind signing key",
-      value: snapshot?.blindIssuance?.blindSigningKeyId ?? snapshot?.blindRequest?.blindSigningKeyId ?? "Unknown",
+      label: t("blindSigningKey"),
+      value: snapshot?.blindIssuance?.blindSigningKeyId ?? snapshot?.blindRequest?.blindSigningKeyId ?? t("unknownValue"),
     },
     {
-      label: "Token commitment",
-      value: snapshot?.submission?.tokenCommitment ?? "Not created",
+      label: t("tokenCommitment"),
+      value: snapshot?.submission?.tokenCommitment ?? t("notCreated"),
     },
-    { label: "Response", value: submissionStateText },
-    { label: "Submission ID", value: snapshot?.submission?.submissionId ?? "Not submitted" },
-    { label: "Submission time", value: snapshot?.submission?.submittedAt ?? "Not submitted" },
+    { label: t("responseLabel"), value: submissionStateText },
+    { label: t("submissionId"), value: snapshot?.submission?.submissionId ?? t("voterNotSubmitted") },
+    { label: t("submittedAt"), value: snapshot?.submission?.submittedAt ?? t("voterNotSubmitted") },
     {
-      label: "Anonymous voting identity",
-      value: submittedMarkerNpub ? `${submittedMarkerLabel} (${submittedMarkerNpub})` : "Not created",
+      label: t("anonymousIdentity"),
+      value: submittedMarkerNpub ? `${submittedMarkerLabel} (${submittedMarkerNpub})` : t("notCreated"),
     },
-    { label: "Response nullifier", value: snapshot?.submission?.nullifier ?? "Not created" },
-    { label: "Decision time", value: snapshot?.submissionAcceptedAt ?? "Not recorded" },
-    { label: "Last local update", value: snapshot?.lastUpdatedAt ?? "Not recorded" },
-    { label: "Current message", value: status ?? "No status message" },
+    { label: t("responseNullifier"), value: snapshot?.submission?.nullifier ?? t("notCreated") },
+    { label: t("decisionTime"), value: snapshot?.submissionAcceptedAt ?? t("notRecorded") },
+    { label: t("lastLocalUpdate"), value: snapshot?.lastUpdatedAt ?? t("notRecorded") },
+    { label: t("currentMessage"), value: status ?? t("noStatusMessage") },
   ];
   const questionnaireTitleText = questionnaireTitle.trim();
   const questionnaireHeadingText = questionnaireTitleText && questionnaireTitleText !== "Questionnaire"
     ? questionnaireTitleText
-    : currentQuestionnaireId || questionnaireDescription.trim() || "Questionnaire";
+    : currentQuestionnaireId || questionnaireDescription.trim() || t("voterQuestionnaire");
   const questionnaireDescriptionText = questionnaireDescription.trim();
   const savedProofOfWork = Boolean(
     runtime?.getSnapshot()?.blindRequest?.generalInvitePow
@@ -4576,8 +4575,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     && isPaperBallotCode(paperBallotCode);
   const paperBallotAccess = !snapshot?.credentialReady && !snapshot?.submission ? <div className='simple-paper-ballot-access'>
     <p className='simple-voter-note'>{snapshot?.blindRequest?.paperBallotAdmissionKey
-      ? 'Waiting for your ballot. Mistyped your code? Enter it again here.'
-      : 'Use your printed or emailed code. It stays off your ballot.'}</p>
+      ? t("admissionCorrect")
+      : t("admissionHint")}</p>
     <PaperBallotCodeInput key={currentQuestionnaireId} value={paperBallotCode} numeric={!olderCode}
       onInvalidChange={setCodeInvalid} onChange={value => {
         setPaperBallotCode(value);
@@ -4589,44 +4588,44 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       setOlderCode(open);
       if (!open) setPaperBallotMasterlistNumber("");
     }}>
-      <summary>Older code with letters?</summary>
+      <summary>{t("olderCode")}</summary>
       <label className='simple-voter-field'>
-        <span>Master-list number</span>
+        <span>{t("masterListNumber")}</span>
         <input className='simple-voter-input simple-paper-masterlist-input' value={paperBallotMasterlistNumber} onChange={(event) => setPaperBallotMasterlistNumber(event.target.value)} autoComplete='off' spellCheck={false} />
       </label>
-      <p className='simple-voter-note'>Enter the number printed with your older code.</p>
+      <p className='simple-voter-note'>{t("olderNumber")}</p>
     </details>
-    {codeHasLetters && !olderCode && <p className='simple-voter-note'>Open “Older code” to add your master-list number.</p>}
+    {codeHasLetters && !olderCode && <p className='simple-voter-note'>{t("olderNumberHint")}</p>}
     <UiButton icon='key' variant={enteringCode ? 'primary' : 'secondary'}
       className={enteringCode ? 'simple-voter-primary' : 'simple-voter-secondary'} isDisabled={!canUseCode} onPress={() => void requestPaperBallot()}>
-      {sendingCode ? 'Requesting ballot…' : 'Use admission code'}
+      {sendingCode ? t("requestingCode") : t("useCode")}
     </UiButton>
     {codeError && <p className='simple-voter-note' role='alert'>{codeError}</p>}
   </div> : null;
   const ballotStatusSection = (
-    <section id='questionnaire-ballot-status' className='simple-settings-card' aria-label='Ballot status'>
-      <h4 className='simple-voter-section-title'>Ballot status</h4>
+    <section id='questionnaire-ballot-status' className='simple-settings-card' aria-label={t("ballotStatus")}>
+      <h4 className='simple-voter-section-title'>{t("ballotStatus")}</h4>
       <div className='simple-voter-action-row simple-voter-action-row-inline simple-optiona-voter-controls'>
         {paperBallotAccess}
         {!waitingForCredential ? (
           <UiButton icon='key' className='simple-voter-secondary' isDisabled={!canRequestOrResendBallot} onPress={() => void requestBallot()}>
-            Request ballot
+            {t("requestBallot")}
           </UiButton>
         ) : (
           <UiButton icon='key' className='simple-voter-secondary' isDisabled={!canRequestOrResendBallot} onPress={() => void requestBallot()}>
-            Resend request
+            {t("resendRequest")}
           </UiButton>
         )}
-        <UiButton icon='refresh' className='simple-voter-secondary' onPress={refreshStatus}>Refresh status</UiButton>
+        <UiButton icon='refresh' className='simple-voter-secondary' onPress={refreshStatus}>{t("refreshStatus")}</UiButton>
       </div>
-      <p className='simple-voter-note'>Organiser: {coordinatorLabel}</p>
+      <p className='simple-voter-note'>{t("roleOrganiser")}: {coordinatorLabel}</p>
       {credentialIssuerIsProxy ? (
-        <p className='simple-voter-note'>Ballot credential issuer: audit proxy {credentialIssuerLabel}</p>
+        <p className='simple-voter-note'>{t("issuerName")}: {t("auditProxyLabel")} {credentialIssuerLabel}</p>
       ) : null}
       {coordinatorNpub ? (
         <TokenFingerprint
           tokenId={coordinatorNpub}
-          label='Organiser marker'
+          label={t("organiserMarker")}
           showQr
           compact
           hideMetadata
@@ -4635,31 +4634,31 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       {credentialIssuerIsProxy && credentialIssuerNpub ? (
         <TokenFingerprint
           tokenId={credentialIssuerNpub}
-          label='Audit proxy marker'
+          label={t("proxyMarker")}
           showQr
           compact
           hideMetadata
         />
       ) : null}
-      <p className='simple-voter-note'>Questionnaire ID: {electionId || "Missing"}</p>
+      <p className='simple-voter-note'>{t("questionId")}: {electionId || t("missingValue")}</p>
       <ul className='simple-vote-status-list'>
-        <li className={snapshot?.loginVerified ? "is-complete" : "is-pending"}><span className='simple-vote-status-icon' aria-hidden='true'>•</span> Identity confirmed: {snapshot?.loginVerified ? "Yes" : "No"}</li>
-        <li className={snapshot?.blindRequestSent ? "is-complete" : "is-pending"}><span className='simple-vote-status-icon' aria-hidden='true'>•</span> Ballot request: {requestStateText}{credentialRequestSentLabel ? ` — ${credentialRequestSentLabel}` : ""}</li>
-        <li className={snapshot?.credentialReady ? "is-complete" : waitingForCredential ? "is-pending" : ""}><span className='simple-vote-status-icon' aria-hidden='true'>•</span> Ballot credential: {credentialStateText}</li>
-        <li className={snapshot?.submissionAccepted === true ? "is-complete" : snapshot?.submission ? "is-pending" : ""}><span className='simple-vote-status-icon' aria-hidden='true'>•</span> Response: {submissionStateText}</li>
+        <li className={snapshot?.loginVerified ? "is-complete" : "is-pending"}><span className='simple-vote-status-icon' aria-hidden='true'>•</span> {t("identityConfirmed")}: {snapshot?.loginVerified ? t("answerYes") : t("answerNo")}</li>
+        <li className={snapshot?.blindRequestSent ? "is-complete" : "is-pending"}><span className='simple-vote-status-icon' aria-hidden='true'>•</span> {t("ballotRequestLabel")}: {requestStateText}{credentialRequestSentLabel ? ` — ${credentialRequestSentLabel}` : ""}</li>
+        <li className={snapshot?.credentialReady ? "is-complete" : waitingForCredential ? "is-pending" : ""}><span className='simple-vote-status-icon' aria-hidden='true'>•</span> {t("ballotCredential")}: {credentialStateText}</li>
+        <li className={snapshot?.submissionAccepted === true ? "is-complete" : snapshot?.submission ? "is-pending" : ""}><span className='simple-vote-status-icon' aria-hidden='true'>•</span> {t("responseLabel")}: {submissionStateText}</li>
       </ul>
       {waitingForCredential ? (
         <>
           <p className='simple-voter-note'>
             {credentialIssuerIsProxy
-              ? `Waiting for the audit proxy ${credentialIssuerLabel} to issue your ballot credential. The organiser must confirm the Guardian has a recent heartbeat in Guardian → Connection details; if it does not, switch the questionnaire to Browser only.`
-              : "Waiting for the organiser to issue your ballot credential. Keep the organiser tab open on this questionnaire; it checks automatically and can press Process requests."}
+              ? t("proxyWaitHint").replace("{issuer}", credentialIssuerLabel)
+              : t("organiserWaitHint")}
           </p>
           <p className='simple-voter-note'>
-            If this lasts more than a minute, send the diagnostics below to the organiser.
+            {t("diagnosticHelp")}
           </p>
           <details className='simple-organiser-disclosure'>
-            <summary>Issuer diagnostics</summary>
+            <summary>{t("issuerDiagnostics")}</summary>
             <pre className='simple-voter-note'>{issuerDiagnostics}</pre>
             <UiButton
               icon='copy'
@@ -4669,7 +4668,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                 setStatus(copied ? "Issuer diagnostics copied." : "Could not copy diagnostics. Select the text manually.");
               })()}
             >
-              Copy diagnostics
+              {t("copyDiagnostics")}
             </UiButton>
           </details>
         </>
@@ -4677,10 +4676,10 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     </section>
   );
   const ballotDetailsSection = hasBallotDetailsContext ? (
-    <section className='simple-settings-card simple-ballot-details-card' aria-label='Ballot details'>
+    <section className='simple-settings-card simple-ballot-details-card' aria-label={t("ballotDetails")}>
       <div>
-        <h4 className='simple-voter-section-title'>Ballot details</h4>
-        <p className='simple-voter-note'>Debug information for this questionnaire. It avoids private keys and token secrets.</p>
+        <h4 className='simple-voter-section-title'>{t("ballotDetails")}</h4>
+        <p className='simple-voter-note'>{t("detailsHint")}</p>
       </div>
       <dl className='simple-submission-identity-details simple-ballot-details-grid'>
         {ballotDetailRows.map((row) => (
@@ -4693,13 +4692,13 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     </section>
   ) : null;
   const privateInviteBlockCard = privateInviteBlock ? (
-    <section className='simple-settings-card simple-private-invite-block' aria-label='Private invite unavailable'>
+    <section className='simple-settings-card simple-private-invite-block' aria-label={t("privateUnavailable")}>
       <h4 className='simple-voter-section-title'>
-        {privateInviteBlock.reason === "redeemed" ? "Private invite already used" : "Private invite unavailable"}
+        {privateInviteBlock.reason === "redeemed" ? t("privateUsed") : t("privateUnavailable")}
       </h4>
       {privateInviteBlock.reason === "redeemed" ? null : (
         <p className='simple-voter-note'>
-          This private invite is no longer available. Ask the organiser for a new invite, or use the general questionnaire link if you were meant to join publicly.
+          {t("privateInviteHelp")}
         </p>
       )}
       <div className='simple-voter-action-row simple-voter-action-row-inline'>
@@ -4709,7 +4708,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
             className='simple-voter-secondary'
             onPress={() => props.onMessageOrganiser?.(privateInviteBlock.coordinatorNpub ?? undefined)}
           >
-            Message organiser
+            {t("messageOrganiser")}
           </UiButton>
         ) : null}
         {privateInviteBlock.generalInviteUrl ? (
@@ -4722,7 +4721,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
               }
             }}
           >
-            Open general invite
+            {t("openGeneral")}
           </UiButton>
         ) : null}
         <UiButton
@@ -4733,7 +4732,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
             props.onBackToJoin?.();
           }}
         >
-          Back to Join
+          {t("backJoin")}
         </UiButton>
       </div>
     </section>
@@ -4741,14 +4740,14 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const resendRequestMenuPortal = voterMenuActionsMount && manualResendRequestVisible && !privateInviteBlock
     ? createPortal((
       <div className='simple-account-menu-section' role='none'>
-        <p className='simple-account-menu-kicker'>Ballot</p>
+        <p className='simple-account-menu-kicker'>{t("ballotLabel")}</p>
         <UiButton
           icon='key'
           className='simple-account-menu-button simple-account-menu-action'
           role='menuitem'
           onPress={() => void requestBallot()}
         >
-          <span>Resend request</span>
+          <span>{t("resendRequest")}</span>
         </UiButton>
       </div>
     ), voterMenuActionsMount)
@@ -4795,7 +4794,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       {props.showLoginAction !== false && !snapshot?.loginVerified ? (
         <div className='simple-questionnaire-header'>
           <div className='simple-voter-action-row simple-voter-action-row-inline simple-voter-action-row-tight'>
-            <UiButton icon='login' className='simple-voter-secondary' onPress={() => void login()}>Login</UiButton>
+            <UiButton icon='login' className='simple-voter-secondary' onPress={() => void login()}>{t("actionLogin")}</UiButton>
           </div>
         </div>
       ) : null}
@@ -4805,7 +4804,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
           <UiSelect
             id='questionnaire-invite-select'
             selectClassName='simple-voter-input'
-            aria-label='Questionnaire'
+            aria-label={t("voterQuestionnaire")}
             value={selectedInviteKey}
             onChange={(event) => {
               const key = event.target.value;
@@ -4834,8 +4833,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         </div>
       ) : null}
       {visiblePendingInvites.length > 0 ? (
-        <section className='simple-settings-card' aria-label='Pending questionnaire invites'>
-          <h4 className='simple-voter-section-title'>Pending invites</h4>
+        <section className='simple-settings-card' aria-label={t("pendingRoundInvites")}>
+          <h4 className='simple-voter-section-title'>{t("pendingInvites")}</h4>
           <ul className='simple-vote-status-list'>
             {visiblePendingInvites.map((invite) => (
               <li key={`${invite.electionId}:${invite.coordinatorNpub}`}>
@@ -4847,7 +4846,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                   style={{ marginLeft: 8 }}
                   onPress={() => void openInvite(invite)}
                 >
-                  Open
+                  {t("open")}
                 </UiButton>
                 <UiButton
                   icon='key'
@@ -4855,7 +4854,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                   style={{ marginLeft: 8 }}
                   onPress={() => void openInvite(invite, true)}
                 >
-                  Open + request ballot
+                  {t("openAndRequest")}
                 </UiButton>
               </li>
             ))}
@@ -4865,15 +4864,15 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       {privateInviteBlockCard}
       {paperBallotAccess}
       {showQuestionnaireLanding ? (
-        <section className='simple-questionnaire-voter-overview simple-questionnaire-voter-landing' aria-label='Questionnaire start'>
+        <section className='simple-questionnaire-voter-overview simple-questionnaire-voter-landing' aria-label={t("roundStart")}>
           <div className='simple-questionnaire-voter-title-block'>
-            <p className='simple-account-menu-kicker'>Voter ID</p>
+            <p className='simple-account-menu-kicker'>{t("voterID")}</p>
             <p className='simple-questionnaire-voter-id-value'>
-              {voterIdentityForDetails ? deriveActorDisplayId(voterIdentityForDetails) : "pending"}
+              {voterIdentityForDetails ? deriveActorDisplayId(voterIdentityForDetails) : t("pending")}
             </p>
           </div>
           <div className='simple-questionnaire-voter-title-block'>
-            <p className='simple-account-menu-kicker'>Questionnaire</p>
+            <p className='simple-account-menu-kicker'>{t("voterQuestionnaire")}</p>
             <h4 className='simple-questionnaire-voter-prompt'>{questionnaireHeadingText}</h4>
             {showQuestionnaireDescription ? (
               <p className='simple-questionnaire-voter-description'>{questionnaireDescriptionText}</p>
@@ -4901,9 +4900,9 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                 const averageAttempts = 2 ** (questionnaireDefinition?.generalInvitePowDifficulty ?? 0);
                 const percent = Math.min(100, Math.round((proofOfWorkAttempts / averageAttempts) * 100));
                 return (
-                  <div className='simple-questionnaire-pow-progress' role='progressbar' aria-label='Solving proof of work' aria-valuemin={0} aria-valuemax={averageAttempts} aria-valuenow={proofOfWorkAttempts}>
+                  <div className='simple-questionnaire-pow-progress' role='progressbar' aria-label={t("proofProgress")} aria-valuemin={0} aria-valuemax={averageAttempts} aria-valuenow={proofOfWorkAttempts}>
                     <span style={{ width: `${percent}%` }} />
-                    <small>{proofOfWorkAttempts.toLocaleString()} hashes tried, about {averageAttempts.toLocaleString()} expected</small>
+                    <small>{t("hashAttempts").replace("{n}", proofOfWorkAttempts.toLocaleString()).replace("{total}", averageAttempts.toLocaleString())}</small>
                   </div>
                 );
               })()
@@ -4915,13 +4914,13 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       {questions.length === 0 ? (
         <p className='simple-voter-note'>
           {snapshot?.submissionAccepted === true
-            ? "Response accepted. Questionnaire details are not loaded in this browser."
+            ? t("acceptedNoDetails")
             : t("voterRetrievingQuestions")}
         </p>
       ) : showQuestionnaireLanding ? null : (
         <div className='simple-questionnaire-voter-list'>
           {showQuestionNavigation ? (
-            <div className='simple-questionnaire-question-stepper is-single-group' aria-label='Question progress'>
+            <div className='simple-questionnaire-question-stepper is-single-group' aria-label={t("questionProgress")}>
               <div className='simple-questionnaire-question-progress-row'>
                 <p className='simple-questionnaire-question-progress'>
                   {activeQuestionProgressLabel}
@@ -4949,7 +4948,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
               className={`simple-questionnaire-voter-card${questionSubmitted ? " is-response-locked" : ""}`}
             >
               <div className='simple-questionnaire-voter-heading'>
-                <span className='simple-questionnaire-question-badge' aria-hidden='true'>Q{index + 1}</span>
+                <span className='simple-questionnaire-question-badge' aria-hidden='true'>{t("questionPrefix")}{index + 1}</span>
                 <div className='simple-questionnaire-voter-heading-copy'>
                   <h4 className='simple-questionnaire-voter-prompt'>{question.prompt || t("voterUntitledQuestion")}</h4>
                   <p className='simple-questionnaire-voter-helper'>{questionHelperText(question, locale)}</p>
@@ -4981,10 +4980,10 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                       <section
                         key={`${question.questionId}:${credentialIndex}`}
                         className={`simple-questionnaire-proxy-vote-card${ballotSubmitted ? " is-response-locked" : ""}`}
-                        aria-label={`Separate vote ${credentialIndex} of ${credentialCount}`}
+                        aria-label={t("proxyVoteNumber").replace("{n}", String(credentialIndex)).replace("{count}", String(credentialCount))}
                       >
                         <div className='simple-questionnaire-proxy-vote-heading'>
-                          <strong>Separate vote {credentialIndex}</strong>
+                          <strong>{t("separateVote")} {credentialIndex}</strong>
                           {requirementLabel === "Submitted" || requirementLabel === "Accepted" ? (
                             <SubmittedStateLabel>{ballotAccepted ? t("voterAccepted") : t("voterSubmitted")}</SubmittedStateLabel>
                           ) : (
@@ -4995,7 +4994,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                         </div>
                         {visibleQuestionIdsByCredential.get(credentialIndex)?.has(question.questionId)
                           ? renderQuestionControls(question, credentialIndex, ballotSubmitted)
-                          : <p className='simple-voter-note'>This question does not apply to this ballot.</p>}
+                          : <p className='simple-voter-note'>{t("skipQuestion")}</p>}
                       </section>
                     );
                   })}
@@ -5005,7 +5004,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
             );
           })}
           {showQuestionNavigation ? (
-            <div className='simple-questionnaire-question-stepper simple-questionnaire-question-nav' aria-label='Question navigation'>
+            <div className='simple-questionnaire-question-stepper simple-questionnaire-question-nav' aria-label={t("questionNavigation")}>
               <UiButton
                 icon='chevronLeft'
                 className='simple-voter-secondary simple-questionnaire-stepper-button'
@@ -5137,7 +5136,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         <details ref={referenceRef} className='simple-auditor-dropdown simple-vote-receipt-dropdown'>
           <summary className='simple-auditor-dropdown-head simple-vote-receipt-dropdown-head'>
             <span className='simple-vote-receipt-dropdown-title'>
-              <span className='simple-voter-section-title' role='heading' aria-level={2}>Vote reference</span>
+              <span className='simple-voter-section-title' role='heading' aria-level={2}>{t("voteReference")}</span>
               {receiptStatusLabel ? (
                 <span className={snapshot?.submissionAccepted === false ? "simple-vote-receipt-status is-rejected" : "simple-vote-receipt-status"}>
                   {receiptStatusLabel}
@@ -5147,20 +5146,20 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
           </summary>
           <div className='simple-auditor-dropdown-body'>
             <div className='simple-auditor-dropdown-body-inner simple-vote-receipt-dropdown-body-inner'>
-              <section className='simple-settings-card simple-submission-identity-card simple-vote-receipt-card' aria-label='Vote reference details'>
+              <section className='simple-settings-card simple-submission-identity-card simple-vote-receipt-card' aria-label={t("referenceDetails")}>
                 <div className='simple-submission-identity-body simple-vote-receipt-body'>
             <div className='simple-vote-receipt-identity-panel'>
               <div className='simple-submission-identity-visuals simple-vote-receipt-marker'>
                 <TokenFingerprint
                   tokenId={submittedMarkerNpub}
-                  label='Anonymous voting identity'
+                  label={t("anonymousIdentity")}
                   large
                   showQr={false}
                   hideMetadata
                 />
               </div>
               <div className='simple-vote-receipt-finder'>
-                <span>Lookup keys</span>
+                <span>{t("lookupKeys")}</span>
                 <span className='simple-vote-receipt-copy-line simple-vote-receipt-copy-line-identity'>
                   <strong>{submittedMarkerLabel}</strong>
                   {submittedMarkerNpub ? (
@@ -5169,8 +5168,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                       iconOnly
                       className='simple-vote-receipt-copy-button'
                       onPress={() => void copyReceiptValue(submittedMarkerNpub, "receipt-anonymous-identity")}
-                      aria-label={isReceiptCopyActive("receipt-anonymous-identity") ? "Copied anonymous voting identity" : "Copy anonymous voting identity"}
-                      title={isReceiptCopyActive("receipt-anonymous-identity") ? "Copied" : "Copy anonymous voting identity"}
+                      aria-label={isReceiptCopyActive("receipt-anonymous-identity") ? t("copiedAnonymous") : t("copyAnonymous")}
+                      title={isReceiptCopyActive("receipt-anonymous-identity") ? t("actionCopied") : t("copyAnonymous")}
                       data-copied={isReceiptCopyActive("receipt-anonymous-identity") ? "true" : undefined}
                     />
                   ) : null}
@@ -5183,8 +5182,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                       iconOnly
                       className='simple-vote-receipt-copy-button'
                       onPress={() => void copyReceiptValue(submittedMarkerWords, "receipt-identity-words")}
-                      aria-label={isReceiptCopyActive("receipt-identity-words") ? "Copied vote finder words" : "Copy vote finder words"}
-                      title={isReceiptCopyActive("receipt-identity-words") ? "Copied" : "Copy vote finder words"}
+                      aria-label={isReceiptCopyActive("receipt-identity-words") ? t("copiedWords") : t("copyWords")}
+                      title={isReceiptCopyActive("receipt-identity-words") ? t("actionCopied") : t("copyWords")}
                       data-copied={isReceiptCopyActive("receipt-identity-words") ? "true" : undefined}
                     />
                   ) : null}
@@ -5192,23 +5191,23 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
               </div>
               <dl className='simple-vote-receipt-marker-meta'>
                 <div>
-                  <dt>Submitted</dt>
-                  <dd>{submittedAtLabel || "Recorded locally"}</dd>
+                  <dt>{t("voterSubmitted")}</dt>
+                  <dd>{submittedAtLabel || t("localRecord")}</dd>
                 </div>
               </dl>
             </div>
             {otherProxyReceiptSubmissions.length > 0 ? (
-              <div className='simple-vote-receipt-proxy-list' aria-label='Other proxy vote references'>
+              <div className='simple-vote-receipt-proxy-list' aria-label={t("proxyReferences")}>
                 {otherProxyReceiptSubmissions.map((entry) => (
                   <article key={entry.key} className='simple-vote-receipt-proxy-card'>
                     <div className='simple-vote-receipt-proxy-card-heading'>
-                      <strong>Separate vote {entry.credentialIndex}</strong>
+                      <strong>{t("separateVote")} {entry.credentialIndex}</strong>
                       <span>{entry.submittedAt}</span>
                     </div>
                     <div className='simple-vote-receipt-proxy-card-body'>
                       <TokenFingerprint
                         tokenId={entry.npub}
-                        label={`Separate vote ${entry.credentialIndex} anonymous identity`}
+                        label={t("proxyVoteIdentity").replace("{n}", String(entry.credentialIndex))}
                         compact
                         showQr={false}
                         hideMetadata
@@ -5216,14 +5215,14 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                       <div className='simple-vote-receipt-proxy-card-copy'>
                         <span className='simple-vote-receipt-copy-line simple-vote-receipt-copy-line-words'>
                           <span className='simple-identity-words-badge'>{entry.words}</span>
-                          {entry.words !== "Not available" ? (
+                          {entry.words !== t("unavailableValue") ? (
                             <UiButton
                               icon={isReceiptCopyActive(`receipt-proxy-words-${entry.key}`) ? "check" : "copy"}
                               iconOnly
                               className='simple-vote-receipt-copy-button'
                               onPress={() => void copyReceiptValue(entry.words, `receipt-proxy-words-${entry.key}`)}
-                              aria-label={isReceiptCopyActive(`receipt-proxy-words-${entry.key}`) ? "Copied proxy vote finder words" : "Copy proxy vote finder words"}
-                              title={isReceiptCopyActive(`receipt-proxy-words-${entry.key}`) ? "Copied" : "Copy proxy vote finder words"}
+                              aria-label={isReceiptCopyActive(`receipt-proxy-words-${entry.key}`) ? t("copiedProxyWords") : t("copyProxyWords")}
+                              title={isReceiptCopyActive(`receipt-proxy-words-${entry.key}`) ? t("actionCopied") : t("copyProxyWords")}
                               data-copied={isReceiptCopyActive(`receipt-proxy-words-${entry.key}`) ? "true" : undefined}
                             />
                           ) : null}
@@ -5236,8 +5235,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                               iconOnly
                               className='simple-vote-receipt-copy-button'
                               onPress={() => void copyReceiptValue(entry.npub, `receipt-proxy-npub-${entry.key}`)}
-                              aria-label={isReceiptCopyActive(`receipt-proxy-npub-${entry.key}`) ? "Copied proxy anonymous voting identity" : "Copy proxy anonymous voting identity"}
-                              title={isReceiptCopyActive(`receipt-proxy-npub-${entry.key}`) ? "Copied" : "Copy proxy anonymous voting identity"}
+                              aria-label={isReceiptCopyActive(`receipt-proxy-npub-${entry.key}`) ? t("copiedProxyId") : t("copyProxyId")}
+                              title={isReceiptCopyActive(`receipt-proxy-npub-${entry.key}`) ? t("actionCopied") : t("copyProxyId")}
                               data-copied={isReceiptCopyActive(`receipt-proxy-npub-${entry.key}`) ? "true" : undefined}
                             />
                           ) : null}
@@ -5249,7 +5248,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
               </div>
             ) : null}
             <details className='simple-vote-receipt-advanced'>
-              <summary>Advanced details</summary>
+              <summary>{t("advancedDetails")}</summary>
               <dl className='simple-submission-identity-details simple-vote-receipt-advanced-grid'>
                 {advancedReceiptRows.map((row) => (
                   <div key={row.label}>

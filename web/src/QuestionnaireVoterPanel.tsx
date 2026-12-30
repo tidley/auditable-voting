@@ -1616,14 +1616,14 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
           <TokenFingerprint tokenId={responderMarkerNpub} compact showQr={false} hideMetadata />
           <div>
             <p className='simple-voter-note'>{t("voterResponderMarker")}</p>
-            <p className='simple-voter-note'>Voter ID {responderMarkerId}</p>
+            <p className='simple-voter-note'>{t("voterID")} {responderMarkerId}</p>
           </div>
         </div>
       ) : null}
 
-      <label className='simple-voter-label' htmlFor='questionnaire-id-voter'>Questionnaire ID</label>
+      <label className='simple-voter-label' htmlFor='questionnaire-id-voter'>{t("questionId")}</label>
       {selectorEntries.length === 0 ? (
-        <p className='simple-voter-note'>No active questionnaire yet.</p>
+        <p className='simple-voter-note'>{t("noActiveRound")}</p>
       ) : selectorEntries.length === 1 && selectedQuestionnaireEntry ? (
         <div className='simple-questionnaire-voter-card'>
           <p className='simple-questionnaire-voter-number'>{selectorStateBadge(selectedQuestionnaireEntry.lifecycle)}</p>
@@ -1707,7 +1707,7 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
               return (
                 <article key={question.questionId} className={`simple-questionnaire-voter-card${responseLocked ? " is-response-locked" : ""}`}>
                   <div className='simple-questionnaire-voter-heading'>
-                    <h4 className='simple-questionnaire-voter-prompt'>Q{index + 1}: {questionPrompt}</h4>
+                    <h4 className='simple-questionnaire-voter-prompt'>{t("questionPrefix")}{index + 1}: {questionPrompt}</h4>
                     {requirementText ? (
                       <p className={`simple-questionnaire-voter-requirement${question.required ? "" : " is-optional"}`}>
                         {requirementText}
@@ -1744,7 +1744,7 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
               return (
                 <article key={question.questionId} className={`simple-questionnaire-voter-card${responseLocked ? " is-response-locked" : ""}`}>
                   <div className='simple-questionnaire-voter-heading'>
-                    <h4 className='simple-questionnaire-voter-prompt'>Q{index + 1}: {questionPrompt}</h4>
+                    <h4 className='simple-questionnaire-voter-prompt'>{t("questionPrefix")}{index + 1}: {questionPrompt}</h4>
                     {requirementText ? (
                       <p className={`simple-questionnaire-voter-requirement${question.required ? "" : " is-optional"}`}>
                         {requirementText}
@@ -1781,7 +1781,7 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
               return (
                 <article key={question.questionId} className={`simple-questionnaire-voter-card${responseLocked ? " is-response-locked" : ""}`}>
                   <div className='simple-questionnaire-voter-heading'>
-                    <h4 className='simple-questionnaire-voter-prompt'>Q{index + 1}: {questionPrompt}</h4>
+                    <h4 className='simple-questionnaire-voter-prompt'>{t("questionPrefix")}{index + 1}: {questionPrompt}</h4>
                     {requirementText ? (
                       <p className={`simple-questionnaire-voter-requirement${rankRequirement.missing > 0 ? " is-needed" : " is-optional"}`}>
                         {requirementText}
@@ -1801,7 +1801,7 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
                                 className={`simple-questionnaire-rank-row${responseLocked ? " is-response-locked" : ""}`}
                                 role='button'
                                 tabIndex={responseLocked ? -1 : 0}
-                                aria-label={`Remove ${option.label} as #${rankedIndex + 1}`}
+                                aria-label={t("rankRemoveOption").replace("{n}", String(rankedIndex + 1)).replace("{option}", () => option.label)}
                                 aria-disabled={responseLocked}
                                 onClick={() => {
                                   if (responseLocked) {
@@ -1825,7 +1825,7 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
                                     <span className='simple-questionnaire-rank-inline-number'>{rankedIndex + 1}. </span>
                                     <span>{resolveLocalised(translatedText(option.label, option.translations?.label), locale)}</span>
                                   </span>
-                                  <span className='simple-questionnaire-rank-remove-prefix'>Remove as #{rankedIndex + 1}</span>
+                                  <span className='simple-questionnaire-rank-remove-prefix'>{t("rankRemove").replace("{n}", String(rankedIndex + 1))}</span>
                                 </span>
                                 <div className='simple-questionnaire-rank-actions'>
                                   <UiButton
@@ -1837,7 +1837,7 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
                                       moveRankedAnswer(question.questionId, option.optionId, -1);
                                     }}
                                     isDisabled={responseLocked || rankedIndex === 0}
-                                    aria-label='Move up'
+                                    aria-label={t("moveRankUp")}
                                   />
                                   <UiButton
                                     icon='downloadLine'
@@ -1848,7 +1848,7 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
                                       moveRankedAnswer(question.questionId, option.optionId, 1);
                                     }}
                                     isDisabled={responseLocked || rankedIndex === ranked.length - 1}
-                                    aria-label='Move down'
+                                    aria-label={t("moveRankDown")}
                                   />
                                 </div>
                               </div>
@@ -1866,7 +1866,7 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
                             isDisabled={responseLocked}
                           >
                             <span className='simple-questionnaire-rank-add-option'>{resolveLocalised(translatedText(option.label, option.translations?.label), locale)}</span>
-                            <span className='simple-questionnaire-rank-add-prefix'>Add as #{ranked.length + 1}</span>
+                            <span className='simple-questionnaire-rank-add-prefix'>{t("rankAdd").replace("{n}", String(ranked.length + 1))}</span>
                           </UiButton>
                         ))}
                       </div>
@@ -1883,7 +1883,7 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
             return (
               <article key={question.questionId} className={`simple-questionnaire-voter-card${responseLocked ? " is-response-locked" : ""}`}>
                 <div className='simple-questionnaire-voter-heading'>
-                  <h4 className='simple-questionnaire-voter-prompt'>Q{index + 1}: {questionPrompt}</h4>
+                  <h4 className='simple-questionnaire-voter-prompt'>{t("questionPrefix")}{index + 1}: {questionPrompt}</h4>
                   {requirementText ? (
                     <p className={`simple-questionnaire-voter-requirement${question.required ? "" : " is-optional"}`}>
                       {requirementText}
@@ -1891,14 +1891,14 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
                   ) : null}
                 </div>
                 <UiTextArea
-                  label='Additional comments'
+                  label={t("additionalComments")}
                   textAreaClassName='simple-voter-input simple-questionnaire-free-text'
                   isDisabled={responseLocked}
                   textAreaProps={{
                     id: `questionnaire-free-text-${question.questionId}`,
                     rows: 4,
                     maxLength: question.maxLength,
-                    placeholder: 'Type your response here...',
+                    placeholder: t("typeResponse"),
                     value: text,
                     onChange: (event) => {
                       if (responseLocked) {
@@ -1912,7 +1912,7 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
                     },
                   }}
                 />
-                <p className='simple-questionnaire-voter-helper'>Max {question.maxLength} characters.</p>
+                <p className='simple-questionnaire-voter-helper'>{t("maxCharacters").replace("{n}", String(question.maxLength))}</p>
               </article>
             );
           })}
@@ -1927,11 +1927,11 @@ export default function QuestionnaireVoterPanel(props: QuestionnaireVoterPanelPr
           </UiButton>
         </div>
       ) : (
-        <p className='simple-voter-note'>No questionnaire definition found for this id yet.</p>
+        <p className='simple-voter-note'>{t("noDefinition")}</p>
       )}
 
       {status ? <p className='simple-voter-note'>{formatQuestionnaireTokenStatusLabel(status)}</p> : null}
-      {tokenStatus === "submitted" ? <p className='simple-voter-note'>You can close this page.</p> : null}
+      {tokenStatus === "submitted" ? <p className='simple-voter-note'>{t("mayClosePage")}</p> : null}
     </div>
   );
 }

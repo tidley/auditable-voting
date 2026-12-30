@@ -58,51 +58,45 @@ This is the practical browser-based flow. The root landing page defaults to **Ob
 
 1. Open the app as **Organiser**.
 2. Create or load an organiser identity.
-3. In **Setup**, enter the questionnaire name, description, and questions. Supported question types are yes/no, multiple choice, ranked-choice, and free text; free-text questions can also require organiser-encrypted responses. Ranked-choice answers are totalled as points, with the highest score preferred: first choice gets one point per available option, later choices count down from there, and unranked options get `0` points.
-4. Use **Generate ID** only when you want a fresh questionnaire ID. Use **Copy ID** beside the Questionnaire ID when sharing the public identifier with observers.
-5. Use **Show questionnaire link** if you want a QR/link for the questionnaire.
-6. Optionally open **Settings → Relays** to add or remove questionnaire metadata relays before publishing if this round should prefer a non-default relay set.
-7. Click **Go Live** when the draft is ready. This publishes the questionnaire definition and opens the round.
+3. In **Prepare**, enter a **Title**, a **Description** and at least one **Question prompt**. Check the times, groups and required questions. You can find the questionnaire ID in **Questionnaire settings**. Check relay settings and any private batch policy before publishing.
+4. Choose **Go Live** at the bottom of **Prepare** to publish, open voting and move to **Guardian**. To keep editing without publishing, choose **Next: Guardian** and then **Preview Guardian**.
 
-### 2. Optional: organiser enables an audit proxy
+### 2. Choose the issuer
 
-1. After publishing, click **Set up audit proxy** if this questionnaire should keep processing while the organiser browser is offline.
-2. The audit proxy section opens and generates a proxy account.
-3. Copy the **Quick start command** and run it on the machine that should host the proxy.
-4. Configuration is confirmed automatically when a fresh proxy heartbeat appears. The organiser sends the active delegation and complete questionnaire configuration privately to that proxy; the proxy does not discover configuration from public relay history.
-5. Wait for **Audit proxy status** to show the active proxy before relying on it for issuance or verification.
+1. For **Browser only**, keep the organiser tab open and online. To delegate issuance, use **Guardian → Copy quick start** on a trusted machine. Keep the command private and leave Guardian running.
+2. Guardian receives the delegation and the round configuration separately. If no relay acknowledges the configuration after the automatic retry, keep Guardian running and choose **Retry configuration**. **Configuration sent** means a relay acknowledged it. Look for `worker election config applied` in the terminal to confirm receipt for this round.
+3. A relay acknowledgement, replay to an independent subscriber and recovery in the organiser browser are separate checks. For NIP-17 retries, compare the original request ID rather than the gift wrap ID.
 
 ### 3. Organiser invites voters
 
-1. Share the questionnaire link from **Voting** with **Copy link** or **Share**. These actions use the browser/device apps already available; no provider API key or service registration is needed.
+1. Once the issuer is ready, open **Voters → General invite** and share the link or QR code. Check **Voters → Participants** for access requests. **Ballot received** means the voter has their credentials. This list does not show how anyone voted.
 2. Use **Create private invite link** in **Voters** when the organiser wants a bearer invite. Set its capacity from 1 to 10,000 distinct voters; each successful claimant receives independent blind credentials. New links carry the private code only in the URL fragment as `#invite_code=...`; the questionnaire, organiser, relay, ballot-request, credential, and group parameters remain in the query. On entry, the browser accepts either fragment aliases or previously issued query-string aliases, then immediately scrubs `invite_code` and `code` from both locations and retains the normalised code only in the current history entry, not local storage or backups. Each invite appears in **Participants** with an internal note, voter status, vote/result status for the selected questionnaire, QR code, and actions. **Mark as used** records manual use and makes an unclaimed link unavailable; clearing it makes the unclaimed link available again. Voter status shows whether the link has been claimed, a ballot has been sent, a vote has been submitted, or the organiser has manually marked it as used. The voter looks up organiser and audit-proxy routing from the public questionnaire metadata on Nostr, then automatically requests a ballot.
 3. Add or import voter `npub`s in **Voters** when you want to invite voters once and reuse that eligibility for later questionnaires from the same organiser. Each invited voter can have an internal note, and remains eligible for later questionnaires until removed. Click **Apply to current questionnaire** to project the roster into the active questionnaire whitelist and publish one roster-free public questionnaire announcement. After one questionnaire is published, **Start new round** appears under **Questionnaire** and creates a fresh questionnaire ID from the current setup. When an invited-voter roster exists it offers **Publish to invited voters**, which publishes and projects the roster in one flow; without a roster it offers **Publish new round** and creates an open round for general, private, paper or email admission. Email and paper contacts and their admission codes are not carried between rounds. The roster is organiser-local; it is not published and is not a reusable ballot credential.
 4. Use **Copy personalised link** beside an invited/whitelisted voter when the link should carry that invited voter `npub`. The voter must still sign in as that `npub`; the personalised URL reveals the invitee `npub` to whoever sees the link.
 5. Send Nostr invite DMs with **Invite** beside each Nostr invite voter. Voters who claimed a private link stay in the private invite cards and are not repeated in the Nostr invite action list.
-6. Voters who arrive from a shared link without being whitelisted can still request a ballot. Pending requests appear in **Voters** -> **Participants** on **Voting**, where the organiser can approve and invite them.
+6. For email access, open **Voters → Resident email admission**. Import a contact CSV or choose **Add row**. Check the 24-hour expiry, then choose **Generate admission codes**. Use **Send emails** with a configured sender or **Export codes** to save the private bundle before reloading. Codes remain valid after a reload.
 
 ### 4. Voter requests and submits
 
-1. Open the invite link as the invited voter, or open the app as **Voter** and click **Check invites**.
+1. Open the invite on the voter’s device. For paper or email access, enter the ten digits and select **Use admission code**. Wait for the ballot credential before submitting.
 2. Open the pending questionnaire.
 3. Click **Request ballot** if the blind credential request does not start automatically. Current per-question questionnaires request a bundle with one scoped credential per ballot index, or two per index when that voter is marked as a proxy voter; large request bundles may be compressed before NIP-17 encryption, with plain JSON kept as the fallback.
 4. Wait for the ballot credentials to be ready.
 5. Answer the visible ballot group and click **Submit**. In per-question questionnaires, questions sharing a ballot index submit together, then Vote moves to the next unanswered ballot index.
-6. After submission, Vote keeps submitted answers visible and locks the controls for those questions.
+6. Answer the required questions and choose **Submit**. Once submitted, your answers lock and **Vote reference** opens. Keep either the short code or the three words. Reopening the same completed questionnaire in the same browser profile returns you to the reference. If you see **Ballot delivery unconfirmed**, use **Retry submission** in the same browser with the same identity. This resends the saved ballot. Keep your original admission code and browser data private.
 7. When several questionnaires from the organiser are available, Vote labels the selector by round and local status, and **Answer next** opens the next unanswered questionnaire.
 8. **Messages** is limited to the organiser target for the active public questionnaire link. With one organiser it opens directly to the thread; Enter sends and Shift+Enter inserts a line break.
 9. If no proxy is selected, the organiser browser must stay online long enough to process requests and responses. If a proxy is selected and active, the voter can wait for the proxy instead.
 
 ### 5. Organiser or proxy processes responses
 
-1. In the organiser **Voting** tab, **Live Status** and the results dashboard show live accepted-response totals, per-question result bars, and text responses as submissions are processed. **Voters** -> **Participants** shows private invite rows, pending voter requests, and received vote/result details for the selected questionnaire.
-2. If delegated, leave the helper running and check its heartbeat/reporting in **Audit proxy status**.
-3. Close the questionnaire and publish final results when collection is complete, if you want a fixed final summary.
+1. Review aggregate counts in **Results**. **3/3 accepted (100%)** means all three responses seen here passed verification. A provisional answer is a live update. It adds no fourth vote. Views can differ while relays catch up.
+2. After any final private batch has been released, open **Results → Close & Publish** in Organiser and select **Confirm and publish**. If voting has already closed, choose **Publish results**.
 
 ### 6. Observer verifies
 
-1. Open the app as **Observer**.
-2. Search by organiser `npub` or questionnaire ID.
+1. In **Observer**, find the questionnaire by ID or organiser. Open **Submitted Votes** and filter by the short code or the three words from **Vote reference**. For private batches, wait for release before looking for the public record.
+2. In Voter and Observer, use the controls beside the menu to change language or theme or open **How it works**. The language list shows the available translations.
 3. Confirm submitted votes, accepted responses, expected participant count, and result percentages from the public events.
 4. The observer can show current accepted responses before closure when public response and decision events are available.
 

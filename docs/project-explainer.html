@@ -408,11 +408,12 @@
       <header class="topbar">
         <p class="topbar-title">Auditable Voting</p>
         <nav class="topbar-links" aria-label="Quick links">
-          <a class="topbar-link" href="./">Home</a>
-          <a class="topbar-link" href="./dashboard.html?role=auditor">Observer</a>
-          <a class="topbar-link" href="./simple-coordinator.html?role=coordinator">Organiser</a>
-          <a class="topbar-link" href="./simple.html?role=voter">Voter</a>
-          <a class="topbar-link" href="./technical-details.html">Technical details</a>
+          <a class="topbar-link" href="../web/index.html">Home</a>
+          <a class="topbar-link" href="../web/public/voting-workflow.html" target="_blank" rel="noopener noreferrer">Workflow and tutorials</a>
+          <a class="topbar-link" href="../web/dashboard.html?role=auditor">Observer</a>
+          <a class="topbar-link" href="../web/simple-coordinator.html?role=coordinator">Organiser</a>
+          <a class="topbar-link" href="../web/simple.html?role=voter">Voter</a>
+          <a class="topbar-link" href="../web/public/technical-details.html">Technical details</a>
         </nav>
       </header>
 
@@ -432,18 +433,26 @@
             <div class="short-version">
               <div class="panel panel-accent">
                 <h2 id="short-version">The short version</h2>
-                <p>This system lets an organiser confirm who is allowed to vote without learning how each person voted. Invited voters can receive the next questionnaire invite from the organiser roster, receive fresh blind credentials for each questionnaire, submit responses from fresh identities, and observers can recompute the result from public data.</p>
+                <p>This system lets an organiser confirm who is allowed to vote without learning how each person voted. Invited voters can discover the next questionnaire from one public organiser announcement, receive fresh blind credentials for the current questionnaire slots, submit each answer from a fresh identity, and observers can recompute the result from public data.</p>
                 <div class="hero-actions">
-                  <a class="button" href="./technical-details.html">Technical details</a>
+                  <a class="button button-primary" href="../web/public/voting-workflow.html" target="_blank" rel="noopener noreferrer">Voting flowchart and role tutorials</a>
+                  <a class="button" href="../web/public/technical-details.html">Technical details</a>
                 </div>
               </div>
               <ol class="flow-list panel" aria-label="One minute flow">
-                <li>An organiser invites a voter or confirms that a voter is eligible.</li>
-                <li>The voter requests fresh blind ballot credentials for this questionnaire, one per ballot index. Large bundled request and issuance DMs can be compressed before encryption, while small bundles stay plain JSON.</li>
-                <li>The organiser or audit proxy signs it without seeing the final credential.</li>
-                <li>The voter submits each ballot index anonymously; grouped questions share one proof, like one multi-part ballot question.</li>
+                <li>An organiser admits a voter or confirms that a voter is eligible.</li>
+                <li>The voter requests fresh blind ballot credentials for this questionnaire; each credential signs its allowed scopes, scope 0 covers Main questions, and one of up to 100 organiser-defined voter groups can cover group-specific questions. Proxy voters receive a second independent credential with the same allowed scopes. Large bundles can be compressed before encryption, while small bundles stay plain JSON.</li>
+                <li>Use <strong>Voters → Paper ballots</strong>. Give each voter their own sheet. The QR opens the questionnaire, not the private code. Without a QR, share the link separately. Voters enter the ten digits, choose <strong>Use admission code</strong> and submit online. <strong>Vote reference</strong> opens after submission and when returning to a completed ballot. The code and three words help voters look up their vote. Submitted answers stay locked. Paper marks do not count. Only older codes need a master-list number. The issuer keeps an admission hash and lifecycle metadata, not the roster. Duplicate checks cover this batch only. Never regenerate the same roster: earlier codes may still work. Neither code nor number appears in the anonymous ballot.</li>
+                <li>For resident email admission, one <strong>Import</strong> action loads an editable contact roster or updates its delivery column from sender results. The expiry defaults to 24 hours. <strong>Use 24 hours</strong> resets it. <strong>Export</strong> saves contacts before generation and <strong>Export codes</strong> saves the private bundle afterwards, and codes remain masked until individually revealed. A loopback-only local companion can serve this coordinator app and add <strong>Send emails</strong>, delivering one recipient-specific message through SMTP or cashu.email without exposing credentials to the browser. Test provider delivery and redemption on a separate device with controlled fictional contacts before a real cohort; preserve the paper/manual fallback.</li>
+                <li>Paper entry is on the normal Vote page, including correction of pending ordinary or paper requests without replacing request IDs or recovery secrets. Only at redemption does the registry add the bound voter npub as lifecycle metadata. That voter can receive all applicable bundle credentials; another identity cannot reuse the admission. Paper grants are Main-only unless the organiser assigns the voter a group, checked by both issuers before consumption. Paper-only and mixed rounds keep scanning configured public submissions without a positive expected count. Count-based close and summary publication stay disabled while non-revoked paper admissions remain configured, even after admission expiry; the organiser controls closure to avoid premature completion and double-counting redeemed voters already whitelisted.</li>
+                <li>Voters and observers can choose a language, open How it works and switch themes beside the menu. English is always available. French and Tamil appear when the selected round includes text in those languages. Switching languages preserves answers and conditional rules. The selected language also applies to admission instructions, vote references, Observer filters, results tables and built-in Yes and No answers. Lookup codes and words stay the same in every language. Published titles, descriptions, prompts and option labels remain English strings. Optional sibling <code>translations</code> fields hold per-language text. Missing, empty or malformed optional translations fall back to English. The browser and worker hash the supplied JSON with the existing sorted-key algorithm. Translations remain signed and hashed, and legacy hashes stay unchanged. Paper printouts and some secondary screens and diagnostic messages use English.</li>
+                <li>The organiser or audit proxy signs the bundle without seeing the final token commitments and returns multi-credential blind signatures plus the public definition hash or event id in one private DM where possible.</li>
+                <li>The voter submits the questionnaire response anonymously; all questions share one proof, like one multi-part question.</li>
                 <li>Anyone can verify that accepted ballots are valid, unique, and correctly tallied.</li>
               </ol>
+              <p>The app renders in a light theme by default. The sun/moon toggle immediately to the right of <strong>How it works</strong> selects dark or light without overlapping the help link. The preference persists per browser and is shared with the offline demo. First visits start light, ignoring the system colour-scheme preference; the protocol is unchanged.</p>
+              <p>The demo uses the same bundled fonts, palette, panels and controls as the application. Task screens have short next-step hints; detailed explanations are collapsed under <strong>Help for this step</strong>.</p>
+              <p>Edit the pre-filled title and question wording or add required Yes/No questions before the simulated <strong>Go Live</strong>. Added answers carry through to released records and results. Reset/reload restores the sample; nothing is published or saved.</p>
             </div>
           </section>
 
@@ -476,7 +485,7 @@
           <section class="section" aria-labelledby="problem">
         <p class="section-kicker">Why it matters</p>
         <h2 id="problem">What problem it solves</h2>
-        <p class="section-intro">Most online voting systems force an uncomfortable tradeoff: either the operator can link voters to votes, or the public cannot independently verify the result. Auditable Voting tries to keep voter privacy while making the count independently checkable. Public questionnaire definitions are the source of truth, while private credential messages carry only credential material and may compress large bundles before NIP-17 encryption.</p>
+        <p class="section-intro">Most online voting systems force an uncomfortable tradeoff: either the operator can link voters to votes, or the public cannot independently verify the result. Auditable Voting tries to keep voter privacy while making the count independently checkable.</p>
         <div class="grid-2">
           <article class="info-card">
             <h3>Eligibility</h3>
@@ -484,7 +493,7 @@
           </article>
           <article class="info-card">
             <h3>Privacy</h3>
-            <p>The final ballot is submitted from a fresh response identity with a blind credential, not from the invited voter's normal identity.</p>
+            <p>The final ballot is submitted from a fresh response identity with a blind credential, not from the invited voter's normal identity. For a proxy voter, the delegated issuer privately sends an authenticated ballot plan after the first request; the voter returns the planned second request and receives both scoped credentials in one bundle for two anonymous submissions.</p>
           </article>
         </div>
           </section>
@@ -497,25 +506,25 @@
             <h3>For voters</h3>
             <ul>
               <li>Open an invite or request ballot access.</li>
-              <li>Wait for a ballot credential.</li>
-              <li>Submit each questionnaire with fresh blind credentials, using the top questionnaire selector and Answer next when several invited questionnaires are waiting.</li>
+              <li>Wait for ballot credentials.</li>
+              <li>Submit each questionnaire with fresh scoped blind credentials, using the top questionnaire selector and Answer next when several invited questionnaires are waiting.</li>
             </ul>
           </article>
           <article class="role-card">
             <h3>For organisers</h3>
             <ul>
               <li>Create and publish a questionnaire.</li>
-              <li>Invite voters once, then apply that roster to later questionnaires and publish the next questionnaire announcement.</li>
+              <li>Invite voters once, then apply that roster to later questionnaires and publish one roster-free public announcement.</li>
               <li>Invite voters or approve requests.</li>
-              <li>Issue blind credentials and watch results arrive.</li>
+              <li>Issue scoped blind credentials and watch results arrive.</li>
             </ul>
           </article>
           <article class="role-card">
             <h3>For observers</h3>
             <ul>
               <li>Search by questionnaire or organiser identity.</li>
-              <li>Check accepted and rejected public ballots.</li>
-              <li>Recompute the public result stream, with optional local decryption when an organiser nsec is deliberately entered.</li>
+              <li>Check accepted and rejected public ballots, including the published rejection reason.</li>
+              <li>Recompute the public result stream, with automatic Organiser decryption when the local key is available and optional Observer decryption when an organiser nsec is deliberately entered.</li>
             </ul>
           </article>
         </div>
@@ -529,17 +538,20 @@
             <h3>Public</h3>
             <ul>
               <li>Questionnaire definitions and round state.</li>
+              <li>Roster-free public questionnaire announcements.</li>
               <li>Anonymous public ballot submissions.</li>
               <li>Organiser accept/reject decisions.</li>
-              <li>Published result summaries.</li>
+              <li>Published result summaries, plus final result-pack URLs, mirror URLs, sizes, and hashes when Blossom fallback packs are published.</li>
             </ul>
           </article>
           <article class="info-card">
             <h3>Private or local</h3>
             <ul>
               <li>Voter and organiser signing keys.</li>
+              <li>The admitted voter roster and internal voter notes.</li>
+              <li>Helpline message contents, sent as NIP-17 gift-wrapped direct messages between voter and organiser identities.</li>
               <li>Token secrets and blinding factors.</li>
-              <li>Unspent ballot credentials.</li>
+          <li>Unspent ballot credentials and question-slot token secrets.</li>
               <li>Browser-local recovery state.</li>
             </ul>
           </article>
@@ -553,10 +565,12 @@
           <ul>
             <li>Which public ballots were accepted.</li>
             <li>Whether a credential was spent more than once.</li>
+            <li>Whether an invalid-token-proof rejection is contradicted by a locally verified blind-token proof.</li>
             <li>Whether rejected ballots were rejected for deterministic reasons.</li>
             <li>Whether the published tally matches the accepted public ballots.</li>
-            <li>Encrypted answer details when the matching organiser nsec is deliberately entered in Observer.</li>
+            <li>Encrypted answer details automatically in Organiser when the local organiser key is available, or in Observer when the matching organiser nsec is deliberately entered.</li>
           </ul>
+          <p>Organisers can close an open round under Results → Close &amp; Publish. The Guardian dot only appears when a previously active delegation loses its active status. Results and Observer show accepted ballots separately from provisional answers. If delivery is unconfirmed, choose Retry submission on the same device to resend the saved ballot without another admission code. A relay acknowledgement alone does not establish acceptance. The final public result summary remains the auditable closing record. Results open as a plain, human-readable view — total counts plus a per-question demographic breakdown (for example, community/country tallies) — with the verifiable re-foldable result hash and downloadable CSV pack kept behind a "Verification pack (auditors)" link for auditors; both views show the same numbers.</p>
         </div>
           </section>
 
@@ -577,27 +591,64 @@
         <div class="grid-3">
           <article class="role-card">
             <h3>1. Organiser</h3>
-            <p>Open Organiser, invite voters if the same group will answer later questionnaires, set up a questionnaire, publish it, then share invite links from Session. New private links put their bearer code only in <code>#invite_code=...</code>; the app immediately scrubs private-code aliases from the visible URL and retains the code only in the current browser history entry. Previously issued query-string links remain accepted. Every participant is carried into later questionnaires until removed. For follow-up questionnaires, use Start new round under Questionnaire; it generates a fresh Questionnaire ID and, when an invited-voter roster exists, publishes to invited rows with one public questionnaire announcement for invited voters to discover. Without a roster it publishes an open round for general, private, paper or email admission. Email and paper contacts and admission codes are not carried between rounds.</p>
+            <p>In <strong>Prepare</strong>, enter a <strong>Title</strong>, a <strong>Description</strong> and at least one <strong>Question prompt</strong>. Check the times, groups and required questions. You can find the questionnaire ID in <strong>Questionnaire settings</strong>.</p>
+            <p>Choose <strong>Go Live</strong> at the bottom of <strong>Prepare</strong> to publish, open voting and move to <strong>Guardian</strong>. To keep editing without publishing, choose <strong>Next: Guardian</strong> and then <strong>Preview Guardian</strong>.</p>
+            <p>For <strong>Browser only</strong>, keep the organiser tab open and online. To delegate issuance, use <strong>Guardian → Copy quick start</strong> on a trusted machine. Keep the command private and leave Guardian running.</p>
+            <p>Once the issuer is ready, open <strong>Voters → General invite</strong> and share the link or QR code. Check <strong>Voters → Participants</strong> for access requests. <strong>Ballot received</strong> means the voter has their credentials. This list does not show how anyone voted.</p>
           </article>
           <article class="role-card">
             <h3>2. Voter</h3>
-            <p>Open the invite as Voter, request ballot access if needed, fill in the questionnaire, and submit.</p>
+            <p>Open the invite on the voter’s device. For paper or email access, enter the ten digits and select <strong>Use admission code</strong>. Wait for the ballot credential before submitting.</p>
+            <p>Answer the required questions and choose <strong>Submit</strong>. Once submitted, your answers lock and <strong>Vote reference</strong> opens. Keep either the short code or the three words. Reopening the same completed questionnaire in the same browser profile returns you to the reference.</p>
+            <p>If you see <strong>Ballot delivery unconfirmed</strong>, use <strong>Retry submission</strong> in the same browser with the same identity. This resends the saved ballot. Keep your original admission code and browser data private.</p>
           </article>
           <article class="role-card">
             <h3>3. Observer</h3>
-            <p>Open Observer and search for the questionnaire ID or organiser identity to verify the public result stream. Observer keeps one live subscription for the selected questionnaire and uses Refresh for an immediate serial backfill. Encrypted answer details can be decrypted locally from Submitted Votes when the matching organiser nsec is supplied.</p>
+            <p>In <strong>Observer</strong>, find the questionnaire by ID or organiser. Open <strong>Submitted Votes</strong> and filter by the short code or the three words from <strong>Vote reference</strong>. For private batches, wait for release before looking for the public record.</p>
+            <p><strong>3/3 accepted (100%)</strong> means all three responses seen here passed verification. A provisional answer is a live update. It adds no fourth vote. Views can differ while relays catch up.</p>
+            <p>After any final private batch has been released, open <strong>Results → Close &amp; Publish</strong> in Organiser and select <strong>Confirm and publish</strong>. If voting has already closed, choose <strong>Publish results</strong>.</p>
+            <p>Before publishing, the organiser performs a bounded public-relay check for a reused questionnaire ID. A different public definition blocks publication and requires a new ID; an identical definition signed by the same organiser is recognised as an already-published retry. Observer retains discoverable same-ID definition history for the selected questionnaire and offers an explicit selector with creator, event ID, publication time, question count, and an initial/original label. The selected variant controls displayed questions and proof verification; if no other variants are discoverable, Observer identifies the active definition event. Links can pin the intended variant with <code>q</code>, <code>coordinator</code> (or <code>organiser</code>), and <code>definition</code>.</p>
           </article>
         </div>
-        <p>Questionnaires can mix yes/no, multiple-choice, ranked-choice, and free-text questions. Free-text questions can allow optional voter encryption or require organiser-encrypted responses. Ranked-choice results are counted as points, with the highest total preferred: first choice gets one point per available option, later choices count down from there, and unranked options get <code>0</code> points.</p>
+        <p>Questionnaires can mix yes/no, multiple-choice, ranked-choice, and free-text questions. Free-text responses are plain unless the organiser requires encrypted responses, in which case encryption is applied automatically. Ranked-choice results are counted as points, with the highest total preferred: first choice gets one point per available option, later choices count down from there, and unranked options get <code>0</code> points.</p>
       </section>
 
           <section class="section" aria-labelledby="limits">
         <p class="section-kicker">Current status</p>
         <h2 id="limits">Current limitations</h2>
+        <p>Select <strong>Add follow-up question</strong> on a yes/no or multiple-choice parent. The editor inserts and links the follow-up automatically, inheriting the parent's voter group and ballot slot. Choose the triggering answer; no prior-question picker is needed. Changing the follow-up's type keeps its link; <strong>Make standalone</strong> clears it. Existing saved conditions remain editable. Ranked and free-text answers cannot trigger follow-ups.</p>
+        <p>The organiser follows <strong>Prepare → Guardian → Voters → Results</strong>. Guardian names the delegated audit-proxy worker, not a proxy voter. Title, description and questions stay visible; going live requires a non-blank description. Questionnaire ID is inside <strong>Questionnaire settings</strong>. Back/Next buttons navigate without publishing or inviting. Optional settings, explanations and invitation methods expand when needed. Voters and results have separate workspaces; paper-code retention warnings stay visible in the paper form.</p>
+        <p>Choose Go Live at the bottom of Prepare to open voting and move to Guardian. To look ahead while keeping a draft, choose Next: Guardian, then Preview Guardian. For Browser only, keep the organiser tab online. To delegate issuance, select Copy quick start after publishing. On Linux x64, Quick start downloads Guardian 0.1.53 from Blossom and checks its SHA-256 before extraction unless you specify a local binary. Run the command on a trusted computer. It contains a private key. Leave Guardian running and keep the tab open for automatic setup. Guardian receives the delegation and the round configuration separately. If the configuration has no relay acknowledgement, keep Guardian running and select Retry configuration. Blue means a relay acknowledged the configuration. Check the terminal for “worker election config applied” to confirm receipt. Green means Guardian reports this round as active. Open Guardian account to copy the key without revealing it. For paper codes, use Guardian 0.1.53 or later, or select Browser only.</p>
+        <p>Follow-ups sit inset inside the parent's editor card, labelled <strong>1-A</strong>, <strong>1-B</strong>, and so on. The next standalone question remains <strong>2</strong>; deeper children use labels such as <strong>1-A-A</strong>. The parent link and answer condition come first, above the child's number, type and prompt. Answer controls follow the selected theme, retain keyboard navigation and use native controls in forced-colour mode. Parent arrows move the whole branch; child arrows reorder siblings only. Results cards, the results overview and submitted-answer details use matching labels such as <strong>Q1-A</strong>, even when filtered. Stored question IDs do not change.</p>
+        <p>Conditional follow-up questions use an earlier yes/no or multiple-choice answer from the same submitted ballot. All options specified by a multiple-choice condition must be selected. Single-choice parents use one answer trigger; multi-select parents allow several required options. Voters skip hidden questions and omit their saved answers from submissions. A hidden ancestor cannot reveal a later question through a stale answer. Only visible questions can require an answer. Browser checks and public/private worker checks reject hidden answers and missing visible required answers within the submitted credential coverage. Malformed condition values and answer selections fail validation.</p>
+        <p>Open Results or the public audit link. Both check live votes over WebSockets and catch up after a break. Live counts can change until publication.</p>
+        <p>Large round? Stagger entry. Export codes before reloading. Keep an encrypted Backup. A large register may not fit in one recovery DM.</p>
+        <p>Paper instructions open in a separate tab as self-contained A4 HTML. <strong>Download HTML</strong> keeps a copy; the browser's Print command can print or save as PDF. Each record starts a new printed sheet. The expiry picker follows the selected theme, with local-time input and UTC output. Codes display as <strong>7K3M9-T2X4R</strong>; ten input boxes support automatic focus advance, corrections and whole-code paste. The compact master-list field still accepts longer IDs. Hyphens and spaces do not change admission hashes. Documents retain labels such as <strong>1-A</strong>, use no scripts or remote assets, and contain plaintext codes and master-list numbers. Keep downloads private. Reload still discards the app's plaintext print batch.</p>
         <p class="section-intro">This is experimental software. The design is intended to be auditable, but it should not be treated as production election infrastructure without independent protocol and implementation review.</p>
         <ul class="limitation-list">
-          <li>Public relay reliability can affect delivery and discovery.</li>
+          <li>Active worker configuration is delivered only in an organiser-authenticated private DM and includes the questionnaire definition. Each configuration has a monotonically increasing version scoped to its election delegation; workers persist the latest accepted version and reject duplicate or delayed updates. Workers do not subscribe to public delegation or definition history; their remaining public reads are limited to anonymous submissions for configured questionnaires.</li>
+          <li>An optional signed <code>privateWorker</code> definition section binds a worker npub, private-DM relays, a positive batch threshold, and an ISO deadline. When its matching private-queue delegation is active, voters send ballots only to those signed relays and no public response is published. The voter shows <strong>Queued privately</strong> only after a matching encrypted receipt from that pinned worker; missing, invalid, or mismatched routing keeps the public route. The worker persists received ballots before receipts, releases them at the threshold or deadline as shuffled worker-signed public events, publishes an aggregate batch record, and retains exact signed events for durable retry. It reports aggregate progress only.</li>
+          <li>Every real deployment needs an explicit threat model and operating procedure before the vote opens, including who can admit voters, when eligibility freezes, how disputes are handled, and what fallback is used if browsers, keys, relays, or the proxy fail.</li>
+          <li>Organiser invites and worker configuration reference the latest organiser-signed public definition event. Its event ID and exact published JSON hash are used consistently by organiser, voter, and audit proxy; browser-normalised or newer local draft data is not used for that reference.</li>
+          <li>Public audit-proxy discovery is scoped to the organiser named by the invite or questionnaire definition. Both the delegation payload and its signed Nostr event author must match that organiser, preventing another organiser using the same questionnaire ID from redirecting voter requests.</li>
+          <li>With an issuer proxy, the voter sends the blinded request only to the proxy and sends receipt acknowledgements back to that issuer. The proxy reports only request receipt and ballot issuance; only the voter reports Ballot received, after every credential is present. This is the terminal identity-linked state, so no submission ID, answer, finalisation, or acceptance is attached to the participant. The proxy retains the exact issuance for reliable replay. Public delegations advertise the private-DM relays that the proxy actually reads. The organiser publishes public proxy routing only after the initial private configuration reaches a relay. A relay acknowledgement alone does not confirm Guardian applied the configuration. Blind request, issuance, and recovery traffic uses those configured relays directly and does not use NIP-65 relay discovery.</li>
+          <li>Public relay reliability can affect delivery and discovery. The client uses tag-filtered, paginated public reads, adaptive NIP-17 mailbox recovery, local-key live request-ack/credential subscriptions, capped foreground DM/mailbox read fanout, consolidated organiser, voter, and observer live questionnaire subscriptions, a shared relay circuit breaker with browser WebSocket caps, and public provisional per-question response events for muted live chart markers. Provisional events use the final anonymous ballot identity, carry no blind token, and are not accepted votes. Final result packs can be mirrored to Blossom as public CSV files. Observer verifies the uploaded blob size and hash before showing rows from that fallback, and the file opens directly in spreadsheet tools with response, submittor, answer, nullifier, token commitment, and blind-token proof columns.</li>
+          <li>A worker can use a dedicated hot relay while drip-feeding handled public responses, submission decisions, close events, and summaries to extra public archive relays at a fixed interval. Dynamically added private or delegated relays must complete a bounded readiness check before use. Worker relay publishes, subscriptions, and archive fanout cool down relays that return rate limits, timeouts, <code>initialized but not ready</code>, or similar transient failures.</li>
+          <li>Eligible deferred blind requests are retried during worker housekeeping, with publication failures isolated per recipient. Voter NIP-17 recovery scans seven days and checks fallback relays for the active request; the vote page explains blocked submission and Main-only scope states. Organisers can define up to 100 named voter groups, assign questions and participants through compact selectors, and preassign a group before creating a single-use or proxy private link/QR code. With an active audit proxy, the organiser publishes the private-code eligibility snapshot successfully before exposing the link; published questionnaires also refuse new private links when the matching browser-local blind-signing key is unavailable. Background worker syncs retain the exact public definition event reference, voters acknowledge only request-and-secret-backed credentials, and multi-credential participants are complete only after every requested issuance is acknowledged.</li>
+          <li>Numeric scopes 1-3 remain supported for older questionnaires. New questionnaires publish stable voter-group IDs and labels; each credential still carries only Main plus the voter's assigned group rather than the full group registry.</li>
+          <li>For larger live sessions, such as many rounds or around 100 voters, use the audit proxy/worker for blind issuance and decision publication rather than relying on a single organiser browser tab.</li>
+          <li>The audit proxy still follows organiser eligibility: it waits for the organiser's whitelist/private-code config before issuing, fetches the public questionnaire definition from the delegated pointer, and ignores historical organiser definitions replayed by relays unless that election is delegated to this worker. It refuses blind-signing material that does not match the published definition, recovers from stale definition-hash pointers only when the fetched definition's blind-signing key id matches the configured private key, signs credential allowed scopes, and delegated blind request bundles are copied to both organiser and proxy so approval can update the proxy without a second voter request. Current questionnaires use one issued credential with scope 0 for Main plus one stable organiser-defined voter-group ID (up to 100 registry entries), or two credentials with the same scopes for voters marked <strong>Proxy voter</strong>; legacy numeric scopes 1-3 remain accepted. The worker verifies every submitted answer's required scope against the signed credential scopes before accepting it. The organiser browser repairs stale local blind-key metadata before publishing and reuses a matching locally stored blind-signing private key for an already-published questionnaire when it can; if no matching private key is available, the organiser must restore the publishing identity/state or start a new vote. Generated proxy accounts exist before automatic delegation begins, quick-start state is isolated by organiser and worker identity, and the worker resets persisted elections if either identity changes. The proxy only scans public submissions for configured questionnaires with a positive expected participant count, verifies public blind-token proofs against the public definition key, rejects duplicate public nullifiers or token commitments, stops scanning once expected accepted completion is reached and no delegated blind request is still waiting for authorisation/configuration, and stays online for later sessions. It accepts plain JSON or compressed request bundles, returns multi-credential issuances in one private DM where possible, compresses large issuance bundles when useful, carries only blind signatures plus a definition hash/event id, never receives final token commitments in request/issuance DMs, and does not create follow-up questionnaires; that remains an organiser action because it depends on the private admitted-voter roster.</li>
+          <li>Remote browser voting cannot fully prevent coercion, observation of the voter, or compromise of the voter's device. It is suitable for controlled pilots and small organisations only where those residual risks are accepted or mitigated by procedure.</li>
+          <li>Metadata still matters: Nostr identities, relay choices, message timing, IP/network paths, and repeated device/browser use can leak more than the encrypted ballot payload does.</li>
+          <li>If an answer-bearing question's required scope changes after credentials have been issued, voters need a fresh scoped credential.</li>
+          <li>Private invite links default to one voter, but the organiser can set a bounded capacity from 1 to 10,000 voters when creating a link. Each distinct claimant receives independent blind credentials; the organiser keeps claimant identities locally while public status publishes only the invite-code hash, aggregate redemption count, and capacity until the link is full.</li>
+                <li>Resident email admission in the live app reuses paper-compatible credentials: one resident CSV produces masked ten-character codes and a sensitive exact-code bundle for the coordinator-side sender. Its provider delivery and separate-device redemption still need a small controlled rehearsal; reusable signed grants remain planned.</li>
           <li>Browser-held secret material needs careful handling.</li>
+          <li>Client supply-chain integrity still needs discipline: signed releases, reproducible builds, dependency review, and clear instructions for voters who want to verify the client they are using.</li>
+          <li>If threshold trustees are used, the project needs a documented key ceremony, trustee selection policy, backup/recovery procedure, and public record of trustee actions.</li>
+          <li>Backup creates an encrypted full-state snapshot for the current app namespace, including local questionnaire, invite, response, relay, proxy, and actor-state records. Restoring it replaces the current namespace state on the device.</li>
+          <li>Account menus, response rows, and backup filenames show a deterministic three-word label from the BIP39 English word list for matching a profile, anonymous response identity, or backup. It is not a BIP39/NIP-06 recovery mnemonic and cannot restore the private key without the nsec or backup file.</li>
+          <li>The built-in Messages view needs a local nsec identity to unwrap and send helpline DMs; signer-only sessions should use their external signer or restore a local identity until signer-side NIP-17 wrapping is supported in-app.</li>
           <li>The cryptographic design needs external review before production use.</li>
           <li>Large multi-organiser runs are not yet reliable on the current public relay set.</li>
         </ul>
@@ -608,7 +659,7 @@
         <h2 id="technical">Technical details</h2>
         <div class="technical-strip">
           <p>The technical note covers Nostr event flow, NIP-17 private messages, RSABSSA blind credentials, duplicate-spend handling, audit-proxy delegation, relay behaviour, and current implementation limits.</p>
-          <a class="button button-primary" href="./technical-details.html">Open technical details</a>
+          <a class="button button-primary" href="../web/public/technical-details.html">Open technical details</a>
         </div>
           </section>
         </div>

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import QuestionnaireResultsDashboard, {
   type QuestionnaireResultsDashboardResponseDetail,
 } from "./QuestionnaireResultsDashboard";
+import { LanguageProvider } from "./i18n/LanguageContext";
 import { deriveIdentityWords } from "./identityWords";
 
 afterEach(() => {
@@ -60,6 +61,30 @@ function renderDashboard() {
 }
 
 describe("QuestionnaireResultsDashboard", () => {
+  it.each([
+    ["fr", "Résultats", "Oui", "Non", "Votes déposés"],
+    ["ta", "முடிவுகள்", "ஆம்", "இல்லை", "பதிவான வாக்குகள்"],
+  ] as const)("localises stock results but preserves custom options in %s", (locale, results, yes, no, submitted) => {
+    render(<LanguageProvider initialLocale={locale}>
+      <QuestionnaireResultsDashboard
+        questionnaire={{ questionnaireId: "localised", title: "Test", questions: [
+          { questionId: "q1", prompt: "First", type: "yes_no", required: true },
+          { questionId: "q2", prompt: "Second", type: "multiple_choice", multiSelect: false, required: true,
+            options: [{ optionId: "a", label: "Yes" }, { optionId: "b", label: "Custom" }] },
+        ] }}
+        questionSummaries={[
+          { questionId: "q1", answerType: "yes_no", yesCount: 1, noCount: 1 },
+          { questionId: "q2", answerType: "multiple_choice", optionCounts: { a: 1, b: 1 } },
+        ]}
+        responseDetails={[]} displayValidCount={2} coordinatorText="Test" publishedAtLabel="Test"
+      />
+    </LanguageProvider>);
+    expect(screen.getByRole("button", { name: results })).toBeTruthy();
+    expect(screen.getByRole("button", { name: submitted })).toBeTruthy();
+    for (const label of [yes, no, "Yes", "Custom"]) expect(screen.getAllByText(label)).toHaveLength(2);
+    expect(screen.queryByText("No")).toBeNull();
+  });
+
   it('uses parent and follow-up labels consistently in results', () => {
     const questions = [
       { questionId: 'parent1', prompt: 'Parent one', type: 'yes_no' as const, required: true },

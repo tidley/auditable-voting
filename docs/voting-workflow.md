@@ -51,6 +51,7 @@ capabilities.
 | --- | --- | --- |
 | Admission request sent | The voter has asked for access | Eligibility has been accepted |
 | Ballot received | All required blind credentials arrived | Answers have been submitted |
+| Relay acknowledgement | A relay accepted the event | Another client retrieved it or the organiser recovered it |
 | Queued privately | The pinned worker acknowledged durable private intake | The ballot is publicly released or in the final tally |
 | Public release | A public response is available for verification | Every response is valid or the election is final |
 | Verified acceptance | Proof, scope, answer and uniqueness checks passed | The organiser has published final results |
@@ -74,31 +75,16 @@ both issuer and ballot worker, that operator has both roles' visibility.
 
 1. Open Organiser. Choose test identities for a rehearsal; retain encrypted
    backups for real operation.
-2. Create the questionnaire. Set its opening/closing times, voter groups,
-   required questions and conditional follow-ups. English remains the base
-   text; French and Tamil translations are optional. Paper output is English.
-3. Choose the issuer: keep the organiser browser online, or configure the
-   delegated Linux worker. Ensure its private configuration is delivered.
-4. Choose admission: general access with eligibility approval, private invites,
-   or paper/email credential codes. For timing mitigation, set the signed private-worker identity,
-   DM relay allowlist, threshold and deadline, with queue/release delegation,
-   before publishing. Do not add these to an already immutable definition.
-5. Publish and open **Voters → Paper ballots**. Paste master-list numbers.
+2. In **Prepare**, enter a **Title**, a **Description** and at least one **Question prompt**. Check the times, groups and required questions. You can find the questionnaire ID in **Questionnaire settings**. English is the base text. French and Tamil are optional. Paper output is in English.
+3. Choose general or private invites, paper codes or email admission. For private batching, set the signed worker identity, DM relay allowlist, threshold, deadline and queue/release delegation before publishing. These settings are part of the immutable definition. Choose **Go Live** at the bottom of **Prepare** to publish, open voting and move to **Guardian**. To keep editing without publishing, choose **Next: Guardian** and then **Preview Guardian**.
+4. For **Browser only**, keep the organiser tab open and online. To delegate issuance, use **Guardian → Copy quick start** on a trusted machine. Keep the command private and leave Guardian running. Guardian receives the delegation and the round configuration separately. If no relay acknowledges the configuration after the automatic retry, keep Guardian running and choose **Retry configuration**. **Configuration sent** means a relay acknowledged it. Look for `worker election config applied` in the terminal to confirm receipt for this round. Once the issuer is ready, for general access open **Voters → General invite** and share the link or QR code. Check **Voters → Participants** for access requests. **Ballot received** means the voter has their credentials. This list does not show how anyone voted.
+5. Open **Voters → Paper ballots**. Paste master-list numbers.
    Check the count and local expiry. Select **Generate printable codes**, then
    **Open printable ballots**. Print or save as PDF before leaving.
    Give each voter only their own pages. Share the voting link if no QR appears.
    The issuer keeps an election/code hash and lifecycle metadata, not the
    roster. Older hashes also use the master-list number.
-6. For resident email, start the loopback coordinator companion with
-   `npm --prefix web run email:sender` and open its local URL. In **Resident
-   email admission**, one **Import** action loads an editable resident CSV;
-   **Add row**, **Remove**, **Use 24 hours** and **Export** are available before generation.
-   **Export codes** saves the private bundle afterwards. Set a future expiry, generate the same
-   paper-compatible codes, and use **Send emails** to deliver one message per
-   resident through SMTP or cashu.email. Credentials stay in the companion
-   process. Codes are masked until deliberately revealed. Export and the CLI
-   remain fallbacks. Email does not share the voter's code with Nostr, but it is
-   visible to the mail provider. See [the email runbook](otp-delivery.md).
+6. For the local sender, run `npm --prefix web run email:sender` and open its local URL. For email access, open **Voters → Resident email admission**. Import a contact CSV or choose **Add row**. Check the 24-hour expiry, then choose **Generate admission codes**. Use **Send emails** with a configured sender or **Export codes** to save the private bundle before reloading. Codes remain valid after a reload. **Export** before generation saves contacts only. The companion sends one message per resident via SMTP or cashu.email. The mail provider can see each recipient’s code. See [the email runbook](otp-delivery.md).
 7. Do not generate another paper or email batch for the same roster after
    reload: with hash-only storage the app cannot find and revoke the earlier
    codes. Both may remain usable. Duplicate checks cover the open batch only.
@@ -108,8 +94,7 @@ both issuer and ballot worker, that operator has both roles' visibility.
    issuer is ready. Watch credential delivery separately from aggregate private
    queue progress. A pending access request may need eligibility approval; a
    valid paper/email credential request issues without another manual approval.
-9. Allow the configured final batch release to finish, then close and publish
-   results using the normal organiser controls. Paper/email-admission rounds do
+9. After any final private batch has been released, open **Results → Close & Publish** in Organiser and select **Confirm and publish**. If voting has already closed, choose **Publish results**. Paper/email-admission rounds do
    not use automatic expected-count completion; the organiser controls closure.
 10. Ask an Observer to verify the result independently.
 
@@ -131,10 +116,11 @@ flowchart LR
    pending. Wait for the blind credential; sending the request is not admission.
    A valid code is bound to the admitted identity and cannot admit another
    identity. Keep this browser state or its encrypted backup for recovery.
-3. Select English, French or Tamil as available. Answer only applicable
+3. In Voter and Observer, use the controls beside the menu to change language or theme or open **How it works**. The language list shows the available translations. Answer only applicable
    questions. Hidden follow-ups are excluded; required visible questions must
    be completed. Printed instructions state when to answer or leave blank.
-4. Submit. For private batching, wait for the pinned worker's encrypted
+4. Answer the required questions and choose **Submit**. Once submitted, your answers lock and **Vote reference** opens. Keep either the short code or the three words. Reopening the same completed questionnaire in the same browser profile returns you to the reference. If you see **Ballot delivery unconfirmed**, use **Retry submission** in the same browser with the same identity. This resends the saved ballot. Keep your original admission code and browser data private.
+   For private batching, wait for the pinned worker's encrypted
    **Queued privately** receipt. If rejected, read the reason; do not treat a
    sent DM as an accepted ballot.
 5. Keep the submission details for audit. A queued ballot may not appear in
@@ -145,7 +131,7 @@ flowchart LR
 
 ## 6. Observer tutorial
 
-1. Open Observer and locate the signed questionnaire by ID or organiser.
+1. In **Observer**, find the questionnaire by ID or organiser. Open **Submitted Votes** and filter by the short code or the three words from **Vote reference**. For private batches, wait for release before looking for the public record. **3/3 accepted (100%)** means all three responses seen here passed verification. A provisional answer is a live update. It adds no fourth vote. Views can differ while relays catch up.
 2. Check the definition, eligibility/issuer authority, and any private release
    policy. A quiet public stream before batch release is not proof of failure.
 3. After release, inspect Submitted Votes: proof validation, scopes,

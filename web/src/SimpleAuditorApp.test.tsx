@@ -67,12 +67,14 @@ describe("SimpleAuditorApp", () => {
     render(<LanguageProvider initialLocale="fr"><LanguageSwitcher /><SimpleAuditorApp /></LanguageProvider>);
     const choices = () => Array.from(document.querySelectorAll<HTMLOptionElement>(".av-language-switcher option"), o => o.value);
     await waitFor(() => expect(choices()).toEqual(["en", "fr"]));
-    expect(screen.getByLabelText("Round").textContent).toContain("Premier");
+    expect(screen.getByLabelText("Tour").textContent).toContain("Premier");
+    expect(screen.getByLabelText("Rechercher")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Actualiser" })).toBeTruthy();
     const user = userEvent.setup();
-    await user.selectOptions(screen.getByLabelText("Round"), "definition_q_second");
+    await user.selectOptions(screen.getByLabelText("Tour"), "definition_q_second");
     await waitFor(() => expect(choices()).toEqual(["en"]));
     await user.selectOptions(screen.getByLabelText("Round"), "definition_q_first");
-    await waitFor(() => expect(screen.getByLabelText("Round").textContent).toContain("Premier"));
+    await waitFor(() => expect(screen.getByLabelText("Tour").textContent).toContain("Premier"));
   });
 
   it("fetches responses for the newly selected round", async () => {

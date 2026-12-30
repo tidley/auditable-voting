@@ -15,7 +15,7 @@ flow uses a loopback-only local companion:
 
 The companion serves the app and sender API on the same `127.0.0.1` origin.
 SMTP or cashu.email credentials remain in the companion process. The public
-GitHub Pages build keeps a sensitive CSV **Export** fallback and the standalone
+GitHub Pages build keeps a sensitive CSV **Export codes** fallback and the standalone
 CLI remains available.
 
 The email provider can see each recipient address and message. No contact list
@@ -203,11 +203,11 @@ time.
 4. Review or edit the imported roster directly in the table. **Add row** and
    **Remove** cover any records not present in the file. **Export** at this
    stage downloads the resident contact CSV.
-5. Select **Use 24 hours** to apply a future expiry of 24 hours from now, or use
+5. Check the prefilled expiry. Choose **Use 24 hours** to reset it or use
    the date picker to choose another local expiry.
 6. Select **Generate admission codes**. The app generates ten-digit
    numeric admission codes using `createPaperBallotAdmissionSheet()` and registers their
-   election/number/code admission hashes with the existing issuer runtime and
+   election/code admission hashes with the existing issuer runtime and
    worker configuration. Roster identity fields lock after generation. Codes
    remain masked until **Reveal** is selected for an individual resident.
    **Copy** attempts a clipboard copy and reports if browser clipboard access is
@@ -365,7 +365,7 @@ says so explicitly; use Browser only or a local nsec for that round.
 ## Sending an exported bundle from a hosted page
 
 The GitHub Pages build cannot reach the loopback companion. If codes were
-generated there, **Export** the bundle before reloading, then open the local
+generated there, select **Export codes** to save the bundle before reloading, then open the local
 coordinator origin and **Import** that bundle. The table enters delivery-only
 mode: the codes are already registered, so sending does not create replacement
 codes. Do not generate another batch for the same roster.

@@ -2442,7 +2442,7 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
       lastUpdatedAt: "2026-04-18T00:01:00.000Z",
     });
 
-    render(<QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_submitted_marker"]} localVoterNpub={localVoterNpub} />);
+    render(<LanguageProvider initialLocale="en"><LanguageSwitcher /><QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_submitted_marker"]} localVoterNpub={localVoterNpub} /></LanguageProvider>);
 
     const receiptRegion = await screen.findByRole("region", { name: "Vote reference details" });
     expect(within(receiptRegion).getByRole("img", { name: "Anonymous voting identity" })).toBeTruthy();
@@ -2466,6 +2466,14 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
     expect(within(receiptRegion).getByText("submission_submitted_marker")).toBeTruthy();
     expect(within(receiptRegion).getByText("Anonymous identity npub")).toBeTruthy();
     expect(within(receiptRegion).getByText("npub1" + "r".repeat(58))).toBeTruthy();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Language" }), "fr");
+    expect(screen.getByText("Référence du vote")).toBeTruthy();
+    expect(within(receiptRegion).getByText("Clés de recherche")).toBeTruthy();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Langue" }), "ta");
+    expect(screen.getByText("வாக்குக் குறிப்பு")).toBeTruthy();
+    expect(within(receiptRegion).getByText("தேடல் விசைகள்")).toBeTruthy();
+    expect(within(receiptRegion).getByText("RRR-RRR")).toBe(anonymousNpub);
+    expect(within(receiptRegion).getByText(deriveIdentityWords("npub1" + "r".repeat(58)))).toBe(finderWords);
   });
 
   it("shows the other proxy vote reference underneath", async () => {
