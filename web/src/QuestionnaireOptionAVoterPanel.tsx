@@ -5096,7 +5096,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         <details className='simple-auditor-dropdown simple-vote-receipt-dropdown'>
           <summary className='simple-auditor-dropdown-head simple-vote-receipt-dropdown-head'>
             <span className='simple-vote-receipt-dropdown-title'>
-              <span className='simple-voter-section-title' role='heading' aria-level={2}>Vote receipt</span>
+              <span className='simple-voter-section-title' role='heading' aria-level={2}>Vote reference</span>
               {receiptStatusLabel ? (
                 <span className={snapshot?.submissionAccepted === false ? "simple-vote-receipt-status is-rejected" : "simple-vote-receipt-status"}>
                   {receiptStatusLabel}
@@ -5106,39 +5106,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
           </summary>
           <div className='simple-auditor-dropdown-body'>
             <div className='simple-auditor-dropdown-body-inner simple-vote-receipt-dropdown-body-inner'>
-              <section className='simple-settings-card simple-submission-identity-card simple-vote-receipt-card' aria-label='Vote receipt details'>
+              <section className='simple-settings-card simple-submission-identity-card simple-vote-receipt-card' aria-label='Vote reference details'>
                 <div className='simple-submission-identity-body simple-vote-receipt-body'>
-            <div className='simple-vote-receipt-finder'>
-              <span>Lookup keys</span>
-              <span className='simple-vote-receipt-copy-line simple-vote-receipt-copy-line-identity'>
-                <strong>{submittedMarkerLabel}</strong>
-                {submittedMarkerNpub ? (
-                  <UiButton
-                    icon={isReceiptCopyActive("receipt-anonymous-identity") ? "check" : "copy"}
-                    iconOnly
-                    className='simple-vote-receipt-copy-button'
-                    onPress={() => void copyReceiptValue(submittedMarkerNpub, "receipt-anonymous-identity")}
-                    aria-label={isReceiptCopyActive("receipt-anonymous-identity") ? "Copied anonymous voting identity" : "Copy anonymous voting identity"}
-                    title={isReceiptCopyActive("receipt-anonymous-identity") ? "Copied" : "Copy anonymous voting identity"}
-                    data-copied={isReceiptCopyActive("receipt-anonymous-identity") ? "true" : undefined}
-                  />
-                ) : null}
-              </span>
-              <span className='simple-vote-receipt-copy-line simple-vote-receipt-copy-line-words'>
-                <span className='simple-identity-words-badge'>{submittedMarkerWordsLabel}</span>
-                {submittedMarkerWords ? (
-                  <UiButton
-                    icon={isReceiptCopyActive("receipt-identity-words") ? "check" : "copy"}
-                    iconOnly
-                    className='simple-vote-receipt-copy-button'
-                    onPress={() => void copyReceiptValue(submittedMarkerWords, "receipt-identity-words")}
-                    aria-label={isReceiptCopyActive("receipt-identity-words") ? "Copied vote finder words" : "Copy vote finder words"}
-                    title={isReceiptCopyActive("receipt-identity-words") ? "Copied" : "Copy vote finder words"}
-                    data-copied={isReceiptCopyActive("receipt-identity-words") ? "true" : undefined}
-                  />
-                ) : null}
-              </span>
-            </div>
             <div className='simple-vote-receipt-identity-panel'>
               <div className='simple-submission-identity-visuals simple-vote-receipt-marker'>
                 <TokenFingerprint
@@ -5149,6 +5118,37 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                   hideMetadata
                 />
               </div>
+              <div className='simple-vote-receipt-finder'>
+                <span>Lookup keys</span>
+                <span className='simple-vote-receipt-copy-line simple-vote-receipt-copy-line-identity'>
+                  <strong>{submittedMarkerLabel}</strong>
+                  {submittedMarkerNpub ? (
+                    <UiButton
+                      icon={isReceiptCopyActive("receipt-anonymous-identity") ? "check" : "copy"}
+                      iconOnly
+                      className='simple-vote-receipt-copy-button'
+                      onPress={() => void copyReceiptValue(submittedMarkerNpub, "receipt-anonymous-identity")}
+                      aria-label={isReceiptCopyActive("receipt-anonymous-identity") ? "Copied anonymous voting identity" : "Copy anonymous voting identity"}
+                      title={isReceiptCopyActive("receipt-anonymous-identity") ? "Copied" : "Copy anonymous voting identity"}
+                      data-copied={isReceiptCopyActive("receipt-anonymous-identity") ? "true" : undefined}
+                    />
+                  ) : null}
+                </span>
+                <span className='simple-vote-receipt-copy-line simple-vote-receipt-copy-line-words'>
+                  <span className='simple-identity-words-badge'>{submittedMarkerWordsLabel}</span>
+                  {submittedMarkerWords ? (
+                    <UiButton
+                      icon={isReceiptCopyActive("receipt-identity-words") ? "check" : "copy"}
+                      iconOnly
+                      className='simple-vote-receipt-copy-button'
+                      onPress={() => void copyReceiptValue(submittedMarkerWords, "receipt-identity-words")}
+                      aria-label={isReceiptCopyActive("receipt-identity-words") ? "Copied vote finder words" : "Copy vote finder words"}
+                      title={isReceiptCopyActive("receipt-identity-words") ? "Copied" : "Copy vote finder words"}
+                      data-copied={isReceiptCopyActive("receipt-identity-words") ? "true" : undefined}
+                    />
+                  ) : null}
+                </span>
+              </div>
               <dl className='simple-vote-receipt-marker-meta'>
                 <div>
                   <dt>Submitted</dt>
@@ -5157,7 +5157,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
               </dl>
             </div>
             {otherProxyReceiptSubmissions.length > 0 ? (
-              <div className='simple-vote-receipt-proxy-list' aria-label='Other proxy vote receipts'>
+              <div className='simple-vote-receipt-proxy-list' aria-label='Other proxy vote references'>
                 {otherProxyReceiptSubmissions.map((entry) => (
                   <article key={entry.key} className='simple-vote-receipt-proxy-card'>
                     <div className='simple-vote-receipt-proxy-card-heading'>

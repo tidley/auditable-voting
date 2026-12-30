@@ -118,7 +118,7 @@ both issuer and ballot worker, that operator has both roles' visibility.
 ```mermaid
 flowchart LR
   A[Voters: Paper ballots] --> B[Generate and print] --> C[Hand out privately]
-  C --> D[Scan or open link] --> E[Use admission code] --> F[Submit online] --> G[Check receipt]
+  C --> D[Scan or open link] --> E[Use admission code] --> F[Submit online] --> G[Open Vote reference]
 ```
 
 ## 5. Voter tutorial

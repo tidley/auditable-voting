@@ -2444,11 +2444,11 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
 
     render(<QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_submitted_marker"]} localVoterNpub={localVoterNpub} />);
 
-    const receiptRegion = await screen.findByRole("region", { name: "Vote receipt details" });
+    const receiptRegion = await screen.findByRole("region", { name: "Vote reference details" });
     expect(within(receiptRegion).getByRole("img", { name: "Anonymous voting identity" })).toBeTruthy();
     expect(within(receiptRegion).queryByLabelText(/Expand QR for token/i)).toBeNull();
     expect(within(receiptRegion).queryByText("QR code")).toBeNull();
-    expect(screen.getByText("Vote receipt")).toBeTruthy();
+    expect(screen.getByText("Vote reference")).toBeTruthy();
     expect(within(receiptRegion).queryByText(/Waiting for/i)).toBeNull();
     expect(within(receiptRegion).getByText("Lookup keys")).toBeTruthy();
     expect(within(receiptRegion).queryByText("Anonymous npub")).toBeNull();
@@ -2468,7 +2468,7 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
     expect(within(receiptRegion).getByText("npub1" + "r".repeat(58))).toBeTruthy();
   });
 
-  it("shows the other proxy vote receipt underneath", async () => {
+  it("shows the other proxy vote reference underneath", async () => {
     const localVoterNpub = "npub1" + "p".repeat(58);
     const coordinatorNpub = "npub1" + "b".repeat(58);
     const firstResponseNpub = "npub1" + "f".repeat(58);
@@ -2597,8 +2597,8 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
 
     render(<QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_proxy_receipt"]} localVoterNpub={localVoterNpub} />);
 
-    const receiptRegion = await screen.findByRole("region", { name: "Vote receipt details" });
-    const otherReceipts = within(receiptRegion).getByLabelText("Other proxy vote receipts");
+    const receiptRegion = await screen.findByRole("region", { name: "Vote reference details" });
+    const otherReceipts = within(receiptRegion).getByLabelText("Other proxy vote references");
     expect(within(otherReceipts).getByText("Separate vote 2")).toBeTruthy();
     expect(within(otherReceipts).getByText(deriveIdentityWords(secondResponseNpub))).toBeTruthy();
     expect(within(otherReceipts).getByText("SSS-SSS")).toBeTruthy();
@@ -2726,7 +2726,7 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
     expect(screen.getByRole("button", { name: "View results" })).toBeTruthy();
     expect(screen.queryByText("This vote is not ready to submit yet. Check that every required answer is complete.")).toBeNull();
     expect(screen.queryByText("Questionnaire results")).toBeNull();
-    const receiptRegion = await screen.findByRole("region", { name: "Vote receipt details" });
+    const receiptRegion = await screen.findByRole("region", { name: "Vote reference details" });
     expect(within(receiptRegion).queryByText("Second grouped question")).toBeNull();
     expect(within(receiptRegion).getByText("Submitted")).toBeTruthy();
     expect(within(receiptRegion).getByRole("img", { name: "Anonymous voting identity" })).toBeTruthy();
@@ -3461,7 +3461,7 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
     render(<QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_per_question_identity"]} localVoterNpub={localVoterNpub} />);
 
     expect(screen.queryByRole("region", { name: "Current question ballot IDs" })).toBeNull();
-    const receiptRegion = await screen.findByRole("region", { name: "Vote receipt details" });
+    const receiptRegion = await screen.findByRole("region", { name: "Vote reference details" });
     await userEvent.click(within(receiptRegion).getByText("Advanced details"));
     expect(within(receiptRegion).getByText("submission_question_one")).toBeTruthy();
     expect(within(receiptRegion).getByText(firstResponseNpub)).toBeTruthy();

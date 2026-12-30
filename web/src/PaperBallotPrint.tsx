@@ -21,7 +21,7 @@ export default function PaperBallotPrint({ ballot, qrSize }: { ballot: PaperBall
       <ol>
         <li>{qrSize ? 'Scan the QR or open the link from your organiser.' : 'Open the link from your organiser.'}</li>
         <li>Enter the code. Select <strong>Use admission code</strong>.</li>
-        <li>Answer online. Select <strong>Submit</strong>. Check for your receipt.</li>
+        <li>Answer online. Select <strong>Submit</strong>. Open <strong>Vote reference</strong>.</li>
       </ol>
       <p>Each code works once. Retry in the same browser.</p>
       <p>Master-list number{/[A-Z]/i.test(ballot.code) ? ' (enter with this older code)' : ' (reference only)'}: <strong>{ballot.masterlistNumber}</strong></p>

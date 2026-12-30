@@ -146,7 +146,7 @@ test("email admission happy path issues a credential and accepts a vote", async 
 
   await voter.getByRole("button", { name: "Yes", exact: true }).click();
   await voter.getByRole("button", { name: "Submit", exact: true }).click();
-  await expect(voter.getByRole("heading", { name: "Vote receipt" })).toBeVisible({ timeout: 120_000 });
+  await expect(voter.getByRole("heading", { name: "Vote reference" })).toBeVisible({ timeout: 120_000 });
 
   // The admission must have been attached to the request and redeemed by the
   // coordinator. A null/stale key here was the failure mode in manual testing.

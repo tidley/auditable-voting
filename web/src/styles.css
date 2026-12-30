@@ -8642,12 +8642,14 @@ input.simple-paper-code-character {
 }
 
 .simple-vote-receipt-body {
+  container: vote-reference / inline-size;
   gap: 16px;
 }
 
 .simple-vote-receipt-finder {
+  grid-area: keys;
   display: grid;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -8661,15 +8663,13 @@ input.simple-paper-code-character {
 }
 
 .simple-vote-receipt-finder .simple-identity-words-badge {
-  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--simple-teal);
-  font-size: clamp(1.28rem, 3vw, 1.72rem);
+  font-size: 1.125rem;
   font-weight: 700;
-  letter-spacing: 0.01em;
-  line-height: 1.05;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
+  line-height: 1.3;
 }
 
 .simple-vote-receipt-finder .simple-vote-receipt-copy-line-identity strong {
@@ -8683,24 +8683,22 @@ input.simple-paper-code-character {
 
 .simple-vote-receipt-identity-panel {
   display: grid;
-  grid-template-columns: minmax(150px, 0.72fr) minmax(220px, 1fr);
-  gap: 28px;
+  grid-template-areas: "marker keys submitted";
+  grid-template-columns: 104px minmax(0, 1fr) auto;
+  gap: 12px 24px;
   align-items: center;
   min-width: 0;
-  padding: 2px 0 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--slate-tint-350);
 }
 
 .simple-vote-receipt-marker {
+  grid-area: marker;
   justify-items: start;
 }
 
-.simple-vote-receipt-marker-labels {
-  grid-template-columns: minmax(0, 118px);
-  justify-content: start;
-  text-align: center;
-}
-
 .simple-vote-receipt-marker-meta {
+  grid-area: submitted;
   display: grid;
   align-content: center;
   gap: 16px;
@@ -8780,8 +8778,9 @@ input.simple-paper-code-character {
   justify-self: start;
 }
 
-.simple-vote-receipt-copy-line-words {
-  align-items: baseline;
+.simple-vote-receipt-finder .simple-vote-receipt-copy-line {
+  justify-self: start;
+  gap: 6px;
 }
 
 .simple-vote-receipt-copy-button {
@@ -9238,17 +9237,13 @@ input.simple-paper-code-character {
 }
 
 .simple-vote-receipt-marker > .token-fingerprint .token-fingerprint-symbols {
-  grid-template-columns: minmax(0, 118px);
+  grid-template-columns: minmax(0, 1fr);
   justify-content: start;
   gap: 0;
 }
 
 .simple-vote-receipt-marker > .token-fingerprint .token-fingerprint-symbols::after {
   display: none;
-}
-
-.simple-vote-receipt-marker > .token-fingerprint .token-fingerprint-grid {
-  justify-self: start;
 }
 
 .simple-vote-receipt-proxy-list {
@@ -9891,12 +9886,6 @@ input.simple-paper-code-character {
     padding-bottom: 10px;
   }
 
-  .simple-vote-receipt-identity-panel {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-    padding-bottom: 10px;
-  }
-
   .simple-vote-receipt-identity-copy {
     gap: 10px;
   }
@@ -9947,6 +9936,31 @@ input.simple-paper-code-character {
 
   .simple-vote-receipt-proxy-card-heading span {
     text-align: left;
+  }
+}
+
+.simple-vote-receipt-marker > .token-fingerprint .token-fingerprint-grid {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+@container vote-reference (max-width: 40rem) {
+  .simple-vote-receipt-identity-panel {
+    grid-template-areas:
+      "marker keys"
+      "marker submitted";
+    grid-template-columns: 104px minmax(0, 1fr);
+    column-gap: 16px;
+  }
+}
+
+@container vote-reference (max-width: 26rem) {
+  .simple-vote-receipt-identity-panel {
+    grid-template-areas:
+      "keys keys"
+      "marker submitted";
+    grid-template-columns: 76px minmax(0, 1fr);
   }
 }
 
