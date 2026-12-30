@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import PaperBallotCodeInput from './PaperBallotCodeInput';
 import { isPaperBallotCode } from './paperBallotAdmission';
 import { createPortal } from "react-dom";
@@ -4161,7 +4161,6 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const decisionActorName = credentialIssuerIsProxy ? "audit proxy" : "organiser";
   const coordinatorLabel = coordinatorNpub ? deriveActorDisplayId(coordinatorNpub) : "Unknown";
   const displaySubmission = activeQuestionSubmission ?? null;
-  const referenceRef = useRef<HTMLDetailsElement>(null);
   const completed = !settingsMode && (perQuestionMode ? allQuestionResponsesSubmitted : responseSubmittedForCurrentQuestionnaire);
   const lastPage = questions.length - 1;
   // Jump once on restoration or completion, without pulling a reviewer back on every relay update.
@@ -4173,8 +4172,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const referenceAccepted = perQuestionMode
     ? acceptedQuestionGroupKeys.has(activeQuestionScopeKey)
     : snapshot?.submissionAccepted === true;
-  useEffect(() => {
-    const panel = referenceRef.current;
+  // Restored state can be ready before the invite screen mounts the details element.
+  const referenceRef = useCallback((panel: HTMLDetailsElement | null) => {
     if (!referenceReady || !panel) return;
     panel.open = true;
     panel.scrollIntoView?.({ block: "nearest" });
@@ -4352,10 +4351,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                   type={question.multiSelect ? "checkbox" : "radio"}
                   checked={checked}
                   aria-disabled={questionSubmitted}
-                  onClick={questionSubmitted ? event => {
-                    event.preventDefault();
-                    showLockedNotice();
-                  } : undefined}
+                  onClick={questionSubmitted ? showLockedNotice : undefined}
                   onChange={() => {
                     if (questionSubmitted) {
                       return;

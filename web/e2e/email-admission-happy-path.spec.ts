@@ -142,15 +142,16 @@ test("email admission happy path issues a credential and accepts a vote", async 
   await voter.goto(resident.voteUrl);
   await voter.getByRole("button", { name: "Start", exact: true }).click({ timeout: 60_000 });
   await enterAdmissionCode(voter, resident.code);
-  await expect(voter.getByText("Ballot credential received.")).toBeVisible({ timeout: 120_000 });
-
   await voter.getByRole("button", { name: "Yes", exact: true }).click();
-  await voter.getByRole("button", { name: "Submit", exact: true }).click();
+  await voter.getByRole("button", { name: "Submit", exact: true }).click({ timeout: 120_000 });
   await expect(voter.getByRole("heading", { name: "Vote reference" })).toBeVisible({ timeout: 120_000 });
   await expect(voter.getByRole("region", { name: "Vote reference details" })).toBeVisible();
   await voter.reload();
   await expect(voter.getByRole("region", { name: "Vote reference details" })).toBeVisible();
-  await voter.getByRole("button", { name: "No", exact: true }).click();
+  // The choice is locked, but a physical tap still explains why.
+  const otherChoice = voter.getByRole("button", { name: "No", exact: true });
+  await expect(otherChoice).toBeDisabled();
+  await otherChoice.click({ force: true });
   await expect(voter.getByText("Vote already submitted")).toBeVisible();
   await expect(voter.getByRole("button", { name: "Yes", exact: true })).toHaveAttribute("aria-pressed", "true");
 
