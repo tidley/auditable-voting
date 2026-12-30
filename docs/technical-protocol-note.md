@@ -96,7 +96,7 @@ This is the practical browser-based flow. The root landing page defaults to **Ob
 ### 6. Observer verifies
 
 1. In **Observer**, find the questionnaire by ID or organiser. Open **Submitted Votes** and filter by the short code or the three words from **Vote reference**. For private batches, wait for release before looking for the public record.
-2. In Voter and Observer, use the controls beside the menu to change language or theme or open **How it works**. The language list shows the available translations.
+2. In Voter and Observer, use the controls beside the menu to change language or theme or open **How it works**. Observer always offers English, French and Tamil. Untranslated questions and options stay in English. Voters see English and the translations available for their round.
 3. Confirm submitted votes, accepted responses, expected participant count, and result percentages from the public events.
 4. The observer can show current accepted responses before closure when public response and decision events are available.
 

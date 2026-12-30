@@ -116,7 +116,7 @@ flowchart LR
    pending. Wait for the blind credential; sending the request is not admission.
    A valid code is bound to the admitted identity and cannot admit another
    identity. Keep this browser state or its encrypted backup for recovery.
-3. In Voter and Observer, use the controls beside the menu to change language or theme or open **How it works**. The language list shows the available translations. Answer only applicable
+3. In Voter and Observer, use the controls beside the menu to change language or theme or open **How it works**. Observer always offers English, French and Tamil. Untranslated questions and options stay in English. Voters see English and the translations available for their round. Answer only applicable
    questions. Hidden follow-ups are excluded; required visible questions must
    be completed. Printed instructions state when to answer or leave blank.
 4. Answer the required questions and choose **Submit**. Once submitted, your answers lock and **Vote reference** opens. Keep either the short code or the three words. Reopening the same completed questionnaire in the same browser profile returns you to the reference. If you see **Ballot delivery unconfirmed**, use **Retry submission** in the same browser with the same identity. This resends the saved ballot. Keep your original admission code and browser data private.

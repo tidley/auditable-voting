@@ -30,7 +30,7 @@ import {
   type QuestionnaireStateEvent,
 } from "./questionnaireProtocol";
 import { resolveLocalised, translatedText } from "./i18n/resolveLocale";
-import { useLocaleSafe, useRoundLanguages, useTSafe } from "./i18n/LanguageContext";
+import { useLocaleSafe, useTSafe } from "./i18n/LanguageContext";
 import { decryptQuestionnaireBlindResponseAnswers } from "./questionnaireResponsePublish";
 import {
   parseQuestionnaireBlindResponseEvent,
@@ -1011,7 +1011,6 @@ export default function SimpleAuditorApp({
       ?? null,
     [questionnaires, selectedDefinitionEventId, selectedQuestionnaireId],
   );
-  useRoundLanguages(selectedQuestionnaire);
   const { locale } = useLocaleSafe();
   const t = useTSafe();
   const selectedDefinitionHistory = useMemo(

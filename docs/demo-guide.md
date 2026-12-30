@@ -150,7 +150,7 @@ For email access, open **Voters → Resident email admission**. Import a contact
 
 Open the invite on the voter’s device. For paper or email access, enter the ten digits and select **Use admission code**. Wait for the ballot credential before submitting.
 
-In Voter and Observer, use the controls beside the menu to change language or theme or open **How it works**. The language list shows the available translations.
+In Voter and Observer, use the controls beside the menu to change language or theme or open **How it works**. Observer always offers English, French and Tamil. Untranslated questions and options stay in English. Voters see English and the translations available for their round.
 
 ## Step 4. Submit and keep your reference
 
