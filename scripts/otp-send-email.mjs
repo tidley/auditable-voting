@@ -11,6 +11,7 @@
  * Run --dry-run without credentials first. Live sending requires SMTP_* settings
  * or a cashu.email sender key and one payment token per pending recipient.
  */
+import { privateAdmissionLink } from "../web/src/otpDelivery/admissionLink.mjs";
 import { createRequire } from "node:module";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -188,7 +189,7 @@ function readableExpiry(expiresAt) {
 export function buildAdmissionEmail(row, subjectOverride = "") {
   if (/[\r\n]/.test(subjectOverride)) throw new Error("The email subject cannot contain line breaks.");
   const name = row.name || "Resident";
-  const formattedCode = formatAdmissionCode(row.code);
+  const link = privateAdmissionLink(row.voteUrl, row.code);
   const expiry = readableExpiry(row.expiresAt);
   const subject = subjectOverride || `Voting access code for ${row.questionnaireTitle}`;
   const text = [
@@ -196,33 +197,28 @@ export function buildAdmissionEmail(row, subjectOverride = "") {
     "",
     `You are invited to take part in "${row.questionnaireTitle}".`,
     "",
-    "1. Open this link on your device:",
-    row.voteUrl,
+    "Open this link on your device and select Request ballot:",
+    link,
     "",
-    "2. Select \"Use admission code\".",
-    "3. Enter your admission code:",
-    `   Admission code: ${formattedCode}`,
-    "4. Request your ballot and wait until it is received before answering.",
+    "Wait for your ballot, answer the questions and submit. Keep your vote reference.",
     "",
-    `This code expires at ${expiry} UTC.`,
+    `This link expires at ${expiry} UTC.`,
     "It is single-use and only grants access. It is not included in your anonymous ballot.",
     "Do not forward this email.",
     "",
-    "If the code has expired or does not work, contact the organiser using the contact details you were given separately.",
+    "If the link has expired or does not work, contact the organiser using the contact details you were given separately.",
   ].join("\n");
   const html = [
     "<!doctype html><html><body style=\"margin:0;padding:24px;background:#f6f2e9;color:#1f2b2f;font-family:Arial,sans-serif\">",
     "<div style=\"max-width:620px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #d8d2c5;border-radius:12px;line-height:1.55\">",
     `<p>Hello ${escapeHtml(name)},</p>`,
     `<p>You are invited to take part in <strong>${escapeHtml(row.questionnaireTitle)}</strong>.</p>`,
-    `<ol><li><p>Open this link on your device:</p><p><a href="${escapeHtml(row.voteUrl)}">Open the voter page</a></p><p style="font-size:12px;overflow-wrap:anywhere">${escapeHtml(row.voteUrl)}</p></li>`,
-    "<li><p>Select <strong>Use admission code</strong>.</p></li>",
-    `<li><p>Enter your admission code:</p><p><strong>Admission code:</strong> <code style="font-size:18px;letter-spacing:0.12em">${escapeHtml(formattedCode)}</code></p></li>`,
-    "<li><p>Request your ballot and wait until it is received before answering.</p></li></ol>",
-    `<p>This code expires at <strong>${escapeHtml(expiry)} UTC</strong>.</p>`,
+    `<p><a href="${escapeHtml(link)}">Open the voter page</a></p>`,
+    "<p>Select <strong>Request ballot</strong>. Wait for your ballot, answer the questions and submit. Keep your vote reference.</p>",
+    `<p>This link expires at <strong>${escapeHtml(expiry)} UTC</strong>.</p>`,
     "<p>It is single-use and only grants access. It is not included in your anonymous ballot.</p>",
     "<p><strong>Do not forward this email.</strong></p>",
-    "<p>If the code has expired or does not work, contact the organiser using the contact details you were given separately.</p>",
+    "<p>If the link has expired or does not work, contact the organiser using the contact details you were given separately.</p>",
     "</div></body></html>",
   ].join("");
   return { to: row.email, subject, text, html };

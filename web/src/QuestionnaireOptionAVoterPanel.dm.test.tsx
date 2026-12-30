@@ -72,6 +72,7 @@ vi.mock("./questionnaireInvite", () => ({
     }
     return url.toString();
   },
+  takeEmailAdmission: () => "",
   parseInviteFromUrl: () => {
     const params = new URLSearchParams(window.location.search);
     const electionId = (params.get("q") ?? params.get("election_id") ?? params.get("questionnaire") ?? "").trim() || null;

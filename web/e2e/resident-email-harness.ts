@@ -16,7 +16,7 @@ if (!root) throw new Error("resident email harness root missing");
 createRoot(root).render(React.createElement(DeliveryPanel, {
   electionId: definition.questionnaireId,
   definition,
-  runtime: { addPaperBallotAdmission() {} } as never,
+  runtime: { addPaperBallotAdmissions() {} } as never,
   voterUrl: "https://tidley.github.io/auditable-voting/?role=voter&q=resident-email-harness&coordinator=npub1test&request_ballot=1",
   signer: {
     getPublicKey: async () => "b".repeat(64),

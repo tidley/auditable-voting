@@ -22,7 +22,7 @@ test("active voter switches locales, retains answers and safely resolves conditi
   await expect(page.getByRole("button", { name: "ஆம்", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "இல்லை", exact: true }).click();
   await expect(page.getByRole("button", { name: /அடுத்து/ })).toHaveCount(0);
-  await expect(page.getByRole("textbox", { name: "Admission code character 1 of 10", exact: true })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: /^Admission code character \d+ of 10$/ })).toHaveCount(10);
+  await expect(page.getByRole("textbox", { name: "அனுமதிக் குறியீட்டின் 10 எழுத்துகளில் 1 ஆம் எழுத்து", exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: /^அனுமதிக் குறியீட்டின் 10 எழுத்துகளில் \d+ ஆம் எழுத்து$/ })).toHaveCount(10);
   expect(errors).toEqual([]);
 });

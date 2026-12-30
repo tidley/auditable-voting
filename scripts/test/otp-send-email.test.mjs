@@ -66,14 +66,14 @@ test("bundle parsing and email composition preserve exact registered admission d
   const message = buildAdmissionEmail(rows[0]);
   assert.equal(message.to, "alice@example.test");
   assert.doesNotMatch(message.text, /Master-list number/);
-  assert.match(message.text, /Admission code: ABCD1-234EF/);
-  assert.match(message.text, /Select "Use admission code"/);
-  assert.match(message.text, /This code expires at .* UTC/);
+  assert.match(message.text, /#admission_code=ABCD1234EF/);
+  assert.match(message.text, /select Request ballot/);
+  assert.match(message.text, /This link expires at .* UTC/);
   assert.match(message.text, /not included in your anonymous ballot/);
   assert.match(message.text, /Do not forward this email/);
   assert.ok(message.text.includes(VOTE_URL));
-  assert.ok(message.html.includes(`href="${VOTE_URL.replace(/&/g, "&amp;")}"`));
-  assert.match(message.html, /ABCD1-234EF/);
+  assert.ok(message.html.includes(`href="${VOTE_URL.replace(/&/g, "&amp;")}&amp;admission=code#admission_code=ABCD1234EF"`));
+  assert.doesNotMatch(message.html + message.text, /ABCD1-234EF|Admission code:/);
   assert.equal(message.subject, "Voting access code for Community Vote");
   assert.ok(!message.text.toUpperCase().includes("#INVITE_CODE"));
 
@@ -110,9 +110,9 @@ test("SMTP transport sends the exact generated code with recipient instructions 
   assert.equal(sent.length, 3);
   assert.equal(sent[0].from, "coordinator@example.test");
   assert.equal(sent[0].to, "alice@example.test");
-  assert.match(sent[0].text, /Admission code: ABCD1-234EF/);
+  assert.match(sent[0].text, /#admission_code=ABCD1234EF/);
   assert.match(sent[0].text, /Open this link on your device/);
-  assert.match(sent[0].html, /Use admission code/);
+  assert.match(sent[0].html, /Request ballot/);
   assert.deepEqual(sent.map((message) => message.to), ["alice@example.test", "bob@example.test", "carol@example.test"]);
   const ledger = readFileSync(paths.ledger, "utf8");
   assert.ok(!ledger.includes("alice@example.test"));
@@ -239,8 +239,8 @@ test("the real SMTP adapter sends a recipient message over a local SMTP socket",
     assert.equal(messages.length, 1);
     assert.match(messages[0], /To: alice@example\.test/i);
     assert.match(messages[0], /Subject: Voting access code for Community Vote/i);
-    assert.match(messages[0], /ABCD1-234EF/);
-    assert.match(messages[0], /Use admission code/);
+    assert.match(messages[0], /ABCD1234EF/);
+    assert.match(messages[0], /Request ballot/);
     assert.match(messages[0], /Open the voter page/);
   } finally {
     await new Promise((resolve) => smtpServer.close(resolve));
@@ -304,7 +304,7 @@ test("live-shaped transport sends exact codes, uses session cookie and distinct 
   assert.deepEqual(sends.map((send) => send.body.to), ["alice@example.test", "bob@example.test", "carol@example.test"]);
   assert.deepEqual(sends.map((send) => send.body.cashuToken), ["cashuBtest-one", "cashuBtest-two", "cashuBtest-three"]);
   assert.ok(sends.every((send) => send.headers.cookie === "__Host-session=test-cookie"));
-  assert.match(sends[0].body.text, /Admission code: ABCD1-234EF/);
+  assert.match(sends[0].body.text, /#admission_code=ABCD1234EF/);
   assert.ok(!sends[0].body.text.includes("123456"));
 
   const ledger = readFileSync(paths.ledger, "utf8");
@@ -437,7 +437,7 @@ test("unknown delivery requires an explicit retry decision and a fresh payment t
   assert.equal(retried.sentCount, 1);
   assert.equal(sentBodies.length, 1);
   assert.equal(sentBodies[0].cashuToken, "cashuBtest-fresh");
-  assert.ok(sentBodies[0].text.includes("Admission code: ABCD1-234EF"));
+  assert.ok(sentBodies[0].text.includes("#admission_code=ABCD1234EF"));
 });
 
 test("provider failure hints are shown with recipient, token and key redaction", async () => {

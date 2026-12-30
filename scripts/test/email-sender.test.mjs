@@ -233,8 +233,8 @@ test("same-origin companion send reaches a real SMTP socket with recipient instr
     assert.equal(body.results[0].detail, "sent");
     assert.equal(messages.length, 1);
     assert.match(messages[0], /To: alice@example\.test/i);
-    assert.match(messages[0], /Admission code: ABCD1-234EF/);
-    assert.match(messages[0], /Request your ballot/);
+    assert.match(messages[0], /ABCD1234EF/);
+    assert.match(messages[0], /Request ballot/);
   } finally {
     await new Promise((resolve) => companion.close(resolve));
     await new Promise((resolve) => smtpServer.close(resolve));

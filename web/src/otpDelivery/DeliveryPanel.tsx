@@ -1,3 +1,4 @@
+import { privateAdmissionLink } from "./admissionLink.mjs";
 import { useLocaleSafe, useTSafe } from "../i18n/LanguageContext";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { QuestionnaireDefinition } from "../questionnaireProtocol";
@@ -6,6 +7,7 @@ import {
   batchDefaultExpiry,
   createPaperBallotAdmissionSheet,
   formatPaperBallotCode,
+  isPaperBallotCode,
   paperBallotExpiryToIsoUtc,
   type PrintablePaperBallotAdmission,
 } from "../paperBallotAdmission";
@@ -17,6 +19,8 @@ import {
   buildResidentCsv,
   escapeCsvField,
   parseResultsCsv,
+  readDeliveryRows,
+  type EmailDeliveryBundleRow,
   type DeliveryResultRow,
 } from "./csv";
 import UiDateTimeField from "../ui/UiDateTimeField";
@@ -120,6 +124,84 @@ export function emailVoterUrl(voterUrl: string): string {
   }
 }
 
+function CopyEmail({ row }: { row: EmailDeliveryBundleRow }) {
+  const t = useTSafe();
+  const { locale } = useLocaleSafe();
+  const { isCopied, showCopied } = useTransientCopiedLabel();
+  const [manual, setManual] = useState("");
+  useEffect(() => setManual(""), [row.email, row.code, row.voteUrl, locale]);
+  const expiry = Date.parse(row.expiresAt);
+  const key = row.mastersListNumber;
+  if (!isPaperBallotCode(row.code) || !Number.isFinite(expiry) || !/^https?:\/\//i.test(row.voteUrl)) return null;
+
+  async function copyEmail() {
+    const title = row.questionnaireTitle;
+
+    const until = new Date(expiry).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+    let url: string;
+    try {
+      url = privateAdmissionLink(row.voteUrl, row.code);
+    } catch {
+      setManual("");
+      return;
+    }
+    const text = {
+      en: `Hello${row.name ? " " + row.name : ""},
+
+You’re invited to vote in “${title}”.
+Open the voter link on your device:
+${url}
+
+Expires: ${until}
+
+Choose “Request ballot”. Wait for your ballot, answer the questions and submit. Keep your vote reference.
+
+This link is for you alone. Please do not forward this email. Contact the organiser if you need help.`,
+      fr: `Bonjour${row.name ? " " + row.name : ""},
+
+Vous êtes invité à voter pour « ${title} ».
+Ouvrez ce lien sur votre appareil :
+${url}
+
+Expiration : ${until}
+
+Choisissez « Demander un bulletin ». Attendez votre bulletin, répondez aux questions et envoyez vos réponses. Conservez votre référence de vote.
+
+Ce lien est personnel. Ne transférez pas ce courriel. En cas de difficulté, contactez l’organisateur.`,
+      ta: `வணக்கம்${row.name ? " " + row.name : ""},
+
+“${title}” வாக்கெடுப்பில் பங்கேற்க உங்களை அழைக்கிறோம்.
+உங்கள் சாதனத்தில் இந்த இணைப்பைத் திறக்கவும்.
+${url}
+
+காலாவதி நேரம்: ${until}
+
+“வாக்குச்சீட்டு கோரு” என்பதைத் தேர்வுசெய்யவும். வாக்குச்சீட்டு வந்ததும் கேள்விகளுக்குப் பதிலளித்துச் சமர்ப்பிக்கவும். வாக்குக் குறிப்பைப் பாதுகாத்து வைக்கவும்.
+
+இந்த இணைப்பு உங்களுக்கு மட்டுமே. இந்த மின்னஞ்சலை யாருக்கும் அனுப்ப வேண்டாம். உதவிக்கு ஒருங்கிணைப்பாளரைத் தொடர்புகொள்ளவும்.`,
+    }[locale];
+    if (await tryWriteClipboard(text)) {
+      setManual("");
+      showCopied(key);
+    } else {
+      setManual(text);
+    }
+  }
+
+  return <div className="resident-copy">
+    <button className="simple-voter-secondary" type="button" onClick={() => void copyEmail()}
+      aria-label={`${t("copyEmail")} · ${row.email}`}>
+      {isCopied(key) ? t("actionCopied") : t("copyEmail")}
+    </button>
+    {manual && <div>
+      <label>{t("mailFallback")}
+        <textarea className="simple-voter-input" readOnly rows={6} value={manual} onFocus={event => event.target.select()} />
+      </label>
+      <button type="button" className="simple-voter-secondary" onClick={() => setManual("")}>{t("hide")}</button>
+    </div>}
+  </div>;
+}
+
 export default function DeliveryPanel(props: DeliveryPanelProps) {
   const t = useTSafe();
   const { locale } = useLocaleSafe();
@@ -128,7 +210,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   const [rows, setRows] = useState<DraftResident[]>([]);
   const [csvErrors, setCsvErrors] = useState<string[]>([]);
   const [issued, setIssued] = useState<IssuedEmailAdmission[]>([]);
-  const [deliveryBundle, setDeliveryBundle] = useState<{ csv: string; count: number; fileName: string; electionId: string; voteUrl: string } | null>(null);
+  const [deliveryBundle, setDeliveryBundle] = useState<{ csv: string; recipients: EmailDeliveryBundleRow[]; count: number; fileName: string; electionId: string; voteUrl: string } | null>(null);
   const [sameMachineTest, setSameMachineTest] = useState(false);
   const [revealed, setRevealed] = useState<Set<number>>(() => new Set());
   const [expiresAt, setExpiresAt] = useState(() => batchDefaultExpiry());
@@ -209,11 +291,12 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         } else if (!["masters_list_number", "email", "code", "expires_at", "questionnaire_title", "vote_url"].every((name) => header.includes(name))) {
           setStatus("This is not a complete exported admission bundle. Export the bundle from Resident email admission and try again.");
         } else {
-          const count = text.split(/\r?\n/).filter((line) => line.trim()).length - 1;
+          const recipients = readDeliveryRows(text);
+          const count = recipients.length;
           if (count < 1) {
             setStatus("The exported bundle contains no recipients.");
           } else {
-            setDeliveryBundle({ csv: text, count, fileName: file.name, electionId: extractBundleElectionId(text), voteUrl: extractBundleVoteUrl(text) });
+            setDeliveryBundle({ csv: text, recipients, count, fileName: file.name, electionId: extractBundleElectionId(text), voteUrl: extractBundleVoteUrl(text) });
             setRows([]);
             setIssued([]);
             setRevealed(new Set());
@@ -334,10 +417,8 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
     URL.revokeObjectURL(url);
   }
 
-  function buildIssuedBundle() {
-    if (deliveryBundle) return deliveryBundle.csv;
-    if (!issued.length || !props.voterUrl) return "";
-    return buildEmailDeliveryBundleCsv(issued.map(({ resident, admission }) => ({
+  function deliveryRowFor({ resident, admission }: IssuedEmailAdmission): EmailDeliveryBundleRow {
+    return {
       mastersListNumber: String(resident.mastersListNumber),
       email: resident.email,
       phone: resident.phone,
@@ -346,7 +427,13 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       expiresAt: admission.admission.expiresAt,
       questionnaireTitle: resolveLocalised(props.definition?.title ?? "", "en").trim() || "Auditable voting questionnaire",
       voteUrl: emailVoterUrl(props.voterUrl),
-    })));
+    };
+  }
+
+  function buildIssuedBundle() {
+    if (deliveryBundle) return deliveryBundle.csv;
+    if (!issued.length || !props.voterUrl) return "";
+    return buildEmailDeliveryBundleCsv(issued.map(deliveryRowFor));
   }
 
   function applyDeliveryResults(results: Array<{ master: string; ok: boolean; detail: string; ref?: string }>) {
@@ -508,6 +595,8 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   }
 
   const hasBundle = Boolean(deliveryBundle);
+  const hasCodes = issued.length > 0;
+  const showDelivery = hasCodes || Object.keys(delivery).length > 0;
   const hasRows = rows.some((row) => [row.mastersListNumber, row.name, row.email, row.phone].some((value) => value.trim()));
   const relayEndpoints = emailSenderEndpoints(relayUrl);
   const effectiveVoterUrl = deliveryBundle?.voteUrl || props.voterUrl;
@@ -520,7 +609,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
     && !sending
     && !(relayEndpoints.remote && !props.signer);
 
-  return <section className="simple-voter-section simple-delivery-panel" aria-label="Resident email admission">
+  return <section className="simple-voter-section simple-delivery-panel" aria-label={t("residentEmail")}>
     <h4 className="delivery-step"><span className="simple-organiser-step-number">1</span>{t("addResidents")}</h4>
     {!rows.length && !hasBundle && <p className="simple-voter-note">{t("noResidents")}</p>}
 
@@ -535,10 +624,22 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       Loaded <strong>{deliveryBundle?.count}</strong> recipient{deliveryBundle?.count === 1 ? "" : "s"} from <code>{deliveryBundle?.fileName}</code>. Sending reuses these codes. Export before reloading.
     </div> : null}
 
+    {(hasCodes || hasBundle) && <p className="simple-voter-note">{t("manualMail")}</p>}
+    {deliveryBundle?.recipients.map((row, index) => <div key={index} className="resident-email-row">
+      <span>{row.email}</span>
+      {voterLinkReady && <CopyEmail row={row} />}
+    </div>)}
+
     {rows.length ? <div className="simple-resident-table-wrap">
-      <table className="simple-resident-table" aria-label="Residents">
+      <table className="simple-resident-table" aria-label={t("residentRoster")}>
       <thead><tr>
-        <th scope="col">{t("number")}</th><th scope="col">{t("name")}</th><th scope="col">{t("email")}</th><th scope="col">{t("phone")}</th><th scope="col">{t("code")}</th><th scope="col">{t("delivery")}</th><th scope="col"><span aria-hidden="true">{t("remove")}</span></th>
+        <th scope="col">{t("number")}</th>
+        <th scope="col">{t("name")}</th>
+        <th scope="col">{t("email")}</th>
+        <th scope="col">{t("phone")}</th>
+        {hasCodes && <th scope="col">{t("code")}</th>}
+        {showDelivery && <th scope="col">{t("delivery")}</th>}
+        {!hasCodes && <th scope="col">{t("remove")}</th>}
       </tr></thead>
       <tbody>{rows.map((resident) => {
         const master = resident.mastersListNumber.trim();
@@ -548,11 +649,11 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         const copied = isCopied(copyKey);
         const deliveryRow = delivery[master];
         return <tr key={resident.id}>
-          <td><input className="simple-voter-input" aria-label={`Master-list number for row ${resident.id}`} value={resident.mastersListNumber} disabled={Boolean(issued.length)} onChange={(event) => updateRow(resident.id, "mastersListNumber", event.target.value)} /></td>
-          <td><input className="simple-voter-input" aria-label={`Name for row ${resident.id}`} value={resident.name} disabled={Boolean(issued.length)} onChange={(event) => updateRow(resident.id, "name", event.target.value)} /></td>
-          <td><input type="email" className="simple-voter-input" aria-label={`Email for row ${resident.id}`} value={resident.email} disabled={Boolean(issued.length)} onChange={(event) => updateRow(resident.id, "email", event.target.value)} /></td>
-          <td><input type="tel" className="simple-voter-input" aria-label={`Phone for row ${resident.id}`} value={resident.phone} disabled={Boolean(issued.length)} onChange={(event) => updateRow(resident.id, "phone", event.target.value)} /></td>
-          <td>{entry ? <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label={`Code for resident ${master}`}>
+          <td data-label={t("number")}><input className="simple-voter-input" aria-label={`Master-list number for row ${resident.id}`} value={resident.mastersListNumber} disabled={hasCodes} onChange={(event) => updateRow(resident.id, "mastersListNumber", event.target.value)} /></td>
+          <td data-label={t("name")}><input className="simple-voter-input" aria-label={`Name for row ${resident.id}`} value={resident.name} disabled={hasCodes} onChange={(event) => updateRow(resident.id, "name", event.target.value)} /></td>
+          <td data-label={t("email")}><input type="email" className="simple-voter-input" aria-label={`Email for row ${resident.id}`} value={resident.email} disabled={hasCodes} onChange={(event) => updateRow(resident.id, "email", event.target.value)} /></td>
+          <td data-label={t("phone")}><input type="tel" className="simple-voter-input" aria-label={`Phone for row ${resident.id}`} value={resident.phone} disabled={hasCodes} onChange={(event) => updateRow(resident.id, "phone", event.target.value)} /></td>
+          {hasCodes && <td data-label={t("code")}>{entry ? <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label={`Code for resident ${master}`}>
             <code>{isRevealed ? formatPaperBallotCode(entry.admission.code) : "•••••-•••••"}</code>
             <button type="button" className="simple-voter-secondary" aria-label={`${isRevealed ? t("hide") : t("guardianReveal")} code for resident ${master}`} onClick={() => toggleReveal(entry.resident.mastersListNumber)}>{isRevealed ? t("hide") : t("guardianReveal")}</button>
             {isRevealed ? <button type="button" className="simple-voter-secondary" aria-label={`${copied ? t("actionCopied") : t("actionCopy")} code for resident ${master}`} onClick={() => void (async () => {
@@ -560,9 +661,11 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
               if (copiedToClipboard) showCopied(copyKey);
               else setStatus("Clipboard access was unavailable. Keep the code revealed and copy it manually.");
             })()}>{copied ? t("actionCopied") : t("actionCopy")}</button> : null}
-          </div> : <span className="simple-voter-note">{t("notGenerated")}</span>}</td>
-          <td>{deliveryRow ? <span title={deliveryRow.detail}>{deliveryRow.ok ? t("sent") : deliveryRow.detail.startsWith("not attempted") ? `Not sent: ${deliveryRow.detail.slice("not attempted: ".length)}` : `Failed: ${deliveryRow.detail}`}</span> : <span>{t("notSent")}</span>}</td>
-          <td><button type="button" className="simple-voter-secondary" aria-label={`Remove resident row ${resident.id}`} disabled={Boolean(issued.length)} onClick={() => removeRow(resident.id)}>{t("remove")}</button></td>
+          </div> : <span className="simple-voter-note">{t("notGenerated")}</span>}</td>}
+          {showDelivery && <td data-label={t("delivery")}>{deliveryRow ? <span title={deliveryRow.detail}>{deliveryRow.ok ? t("sent") : deliveryRow.detail.startsWith("not attempted") ? `${t("notSent")}: ${deliveryRow.detail.slice("not attempted: ".length)}` : `${t("failed")}: ${deliveryRow.detail}`}</span> : <span>{t("notSent")}</span>}
+            {entry && voterLinkReady && <CopyEmail row={deliveryRowFor(entry)} />}
+          </td>}
+          {!hasCodes && <td className="resident-remove"><button type="button" className="simple-voter-secondary" aria-label={`Remove resident row ${resident.id}`} onClick={() => removeRow(resident.id)}>{t("remove")}</button></td>}
         </tr>;
       })}</tbody>
       </table>
@@ -613,7 +716,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
           ? <>{t("loopbackOnly")} <label><input type="checkbox" checked={sameMachineTest} onChange={(event) => setSameMachineTest(event.target.checked)} /> {t("sameMachine")}</label></>
           : effectiveVoterUrl ? `${t("publicLink")} ${effectiveVoterUrl}` : t("missingLink")}
       </p>
-      <p><strong>{t("issuerLabel")}</strong> {issuerReadiness.title}. {issuerReadiness.detail}</p>
+      <p><strong>{t("issuerLabel")}</strong> {hasBundle && issuerReadiness.level !== "red" ? t("originalIssuer") : <>{issuerReadiness.title}. {issuerReadiness.detail}</>}</p>
       {issuerReadiness.level === "red" && props.onSwitchToBrowserOnly ? (
         <p>
           <button
@@ -626,7 +729,6 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         </p>
       ) : null}
       <p><strong>{t("emailTransport")}</strong> {senderCheck === "available" ? t("readyToSend") : senderCheck === "checking" ? t("checking") : t("notConnected")}</p>
-      {!canSend ? <p><strong>{t("redItems")}</strong></p> : null}
     </div> : null}
 
     {issued.length || hasBundle ? <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label="Local email sender">
@@ -635,7 +737,9 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         {relayEndpoints.remote
           ? <>{t("relay")} <code>{relayEndpoints.base}</code> {t("relayDown")}</>
           : hostedOrigin
-            ? <>{t("senderExport")} <code>scripts/otp-send-email.mjs</code>.</>
+            ? <>{t("senderExport")}{" "}
+              <a href="http://127.0.0.1:4319/dashboard.html?role=coordinator" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{t("openLocalSender")}</a>
+            </>
             : <>{t("senderOffline")} <code>npm --prefix web run email:dev</code> {t("senderLocal")}</>}
       </p> : null}
       {senderCheck === "available" && relayEndpoints.remote ? <p className="simple-voter-note">{t("sendingThrough")} <code>{relayEndpoints.base}</code>. {t("relaySees")}</p> : null}

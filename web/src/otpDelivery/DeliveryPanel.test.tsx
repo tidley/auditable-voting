@@ -85,6 +85,11 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(VALID_CSV);
 
+    const firstRow = screen.getByRole("table", { name: "Residents" }).querySelector("tbody tr")!;
+    expect(Array.from(firstRow.querySelectorAll("td[data-label]"), cell => cell.getAttribute("data-label")))
+      .toEqual(["Number", "Name", "Email", "Phone"]);
+    expect(screen.queryByText("Not generated")).toBeNull();
+    expect(screen.queryByText("Not sent")).toBeNull();
     const name = screen.getByLabelText("Name for row resident-row-1");
     await userEvent.clear(name);
     await userEvent.type(name, "Alicia Smith");
@@ -142,11 +147,23 @@ describe("Resident email admission", () => {
     expect(screen.getByRole("button", { name: "Use 24 hours" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Add row" })).toHaveProperty("disabled", true);
 
+    expect(screen.queryByRole("button", { name: /Remove resident row/ })).toBeNull();
     const row = screen.getByLabelText("Code for resident 101");
     expect(within(row).getByText("•••••-•••••")).toBeTruthy();
     expect(within(row).queryByText(/^[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}$/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Copy email · alice@example.org" }));
+    const message = vi.mocked(navigator.clipboard.writeText).mock.calls[0][0];
+    expect(message).toContain("Hello Alice Smith");
+    expect(message).toContain("Resident vote");
+    expect(message).toContain(emailVoterUrl(AUTO_REQUEST_INVITE_URL));
+    expect(message).toContain(" UTC");
+    expect(message).not.toMatch(/Bob|@|request_ballot|auto_request/);
+    expect(within(row).getByText("•••••-•••••")).toBeTruthy();
+    expect(screen.getAllByText("Not sent")).toHaveLength(2);
     await userEvent.click(within(row).getByRole("button", { name: "Reveal code for resident 101" }));
     const code = within(row).getByText(/^[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}$/).textContent;
+    expect(message).toContain(`#admission_code=${code!.replace("-", "")}`);
+    expect(message).not.toContain("Admission code:");
     expect(screen.getByLabelText("Code for resident 102").textContent).toContain("•••••-•••••");
     await userEvent.click(within(row).getByRole("button", { name: "Copy code for resident 101" }));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(code));
@@ -223,6 +240,27 @@ describe("Resident email admission", () => {
     expect(await screen.findByText("Email delivery: 1 sent, 0 already sent, 0 failed.")).toBeTruthy();
     expect(submittedBody.transport).toBe("smtp");
     expect(submittedBody.bundleCsv).toBe(bundle);
+  });
+
+  it("copies only the selected exported row and allows manual selection without clipboard access", async () => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    const props = makeProps();
+    render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
+    await importCsv([
+      "masters_list_number,email,phone,name,code,expires_at,questionnaire_title,vote_url",
+      `101,a@example.org,,Alice,1212121212,2099-01-01T00:00:00.000Z,Test,${VOTER_URL}`,
+      `102,b@example.org,,"Jones, Bob",0987654321,2099-01-02T12:35:00.000Z,"Round, two",${VOTER_URL}`,
+    ].join("\n"));
+    await userEvent.click(await screen.findByRole("button", { name: "Copy email · b@example.org" }));
+    const body = screen.getByRole("textbox", { name: /Select and copy/ }) as HTMLTextAreaElement;
+    expect(body.value).toContain("Jones, Bob");
+    expect(body.value).toContain("Round, two");
+    expect(body.value).toContain("#admission_code=0987654321");
+    expect(body.value).toContain("2099-01-02 12:35 UTC");
+    expect(body.value).not.toMatch(/Alice|12121|example\.org/);
+    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByRole("textbox", { name: /Select and copy/ })).toBeNull();
+    expect(props.runtime.addPaperBallotAdmissions).not.toHaveBeenCalled();
   });
 
   it("does not generate without a published questionnaire or future expiry", async () => {

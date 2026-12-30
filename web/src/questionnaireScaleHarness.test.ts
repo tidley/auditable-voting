@@ -77,7 +77,14 @@ describe("questionnaire scale harness", () => {
     relayState.ignoreQFilters = false;
   });
 
-  it("reads a selected round from 30 rounds and 100 voters without concurrent public REQs", async () => {
+  it("queues excess public reads while three are in flight", async () => {
+    await Promise.all(Array.from({ length: 8 }, (_, index) =>
+      fetchQuestionnaireResultSummary({ questionnaireId: "q_concurrency_" + index, limit: 20 })));
+    expect(relayState.maxConcurrentQueries).toBe(3);
+    expect(relayState.activeQueries).toBe(0);
+  });
+
+  it("reads a selected round from 30 rounds and 100 voters with three concurrent public reads", async () => {
     const roundIds = Array.from({ length: 30 }, (_, index) => `q_scale_${String(index + 1).padStart(2, "0")}`);
     const selectedRound = roundIds[20];
     let createdAt = 1_800_000_000;
@@ -124,7 +131,7 @@ describe("questionnaire scale harness", () => {
     expect(responses).toHaveLength(100);
     expect(decisions).toHaveLength(100);
     expect(results).toHaveLength(1);
-    expect(relayState.maxConcurrentQueries).toBe(1);
+    expect(relayState.maxConcurrentQueries).toBe(3);
     expect(relayState.queryFilters.some((filter) => (
       Array.isArray((filter as Filter & { "#q"?: string[] })["#q"])
       && (filter as Filter & { "#q"?: string[] })["#q"]?.includes(selectedRound)
@@ -176,7 +183,7 @@ describe("questionnaire scale harness", () => {
     expect(responses).toHaveLength(100);
     expect(decisions).toHaveLength(100);
     expect(results).toHaveLength(1);
-    expect(relayState.maxConcurrentQueries).toBe(1);
+    expect(relayState.maxConcurrentQueries).toBe(3);
     expect(relayState.queryFilters.some((filter) => (
       Array.isArray((filter as Filter & { "#q"?: string[] })["#q"])
       && (filter as Filter & { "#q"?: string[] })["#q"]?.includes(selectedRound)

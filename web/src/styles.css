@@ -11215,7 +11215,10 @@ input.simple-paper-code-character {
   justify-content: flex-start;
 }
 
-.simple-identity-qr-button {
+.av-ui-button.simple-identity-qr-button {
+  width: fit-content;
+  height: auto;
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -15386,6 +15389,7 @@ body.demo-page .demo-workspace {
 
 /* Sun/moon control shared by every entrypoint, beside How it works. */
 .simple-theme-toggle {
+  scroll-margin-block: 8px;
   position: static;
   flex-shrink: 0;
   display: inline-flex;
@@ -15465,12 +15469,15 @@ body.demo-page .demo-workspace {
 }
 
 .simple-resident-table {
+  overflow-wrap: normal;
   width: 100%;
   border-collapse: collapse;
   font-size: 14px;
 }
 
 .simple-resident-table-wrap {
+  container: residents / inline-size;
+  min-width: 0;
   max-width: 100%;
   overflow-x: auto;
 }
@@ -15481,8 +15488,10 @@ body.demo-page .demo-workspace {
   padding: 8px 10px;
 }
 
-.simple-delivery-panel .simple-resident-table td:nth-child(3) .simple-voter-input {
-  min-width: 190px;
+@container residents (width > 68rem) {
+  .simple-delivery-panel .simple-resident-table input[type="email"] {
+    min-width: 190px;
+  }
 }
 
 .simple-delivery-panel .simple-resident-table .simple-voter-input:disabled {
@@ -15492,16 +15501,119 @@ body.demo-page .demo-workspace {
 
 .simple-delivery-panel .simple-delivery-transport {
   width: auto;
-  min-width: 220px;
+  max-width: 100%;
+  min-width: min(220px, 100%);
   margin-bottom: 0;
 }
 
 .simple-resident-table th,
 .simple-resident-table td {
-  border: 1px solid var(--surface-table-shell, #08111b);
-  padding: 6px 10px;
+  border-bottom: 1px solid var(--simple-border);
+  padding: 10px 8px;
   text-align: left;
   vertical-align: middle;
+}
+
+.simple-resident-table :is(th, button, code) {
+  white-space: nowrap;
+  word-break: normal;
+}
+
+.simple-resident-table td > span {
+  overflow-wrap: anywhere;
+}
+
+.resident-copy {
+  margin-block-start: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.resident-copy textarea.simple-voter-input {
+  min-width: 0;
+  width: 100%;
+  height: auto;
+}
+
+.resident-email-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  border-block-end: 1px solid var(--simple-border);
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+}
+
+.simple-resident-table .resident-remove {
+  text-align: right;
+}
+
+@container residents (max-width: 68rem) {
+  .simple-resident-table,
+  .simple-resident-table tbody {
+    display: block;
+  }
+
+  .simple-resident-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+
+  .simple-resident-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+
+  .simple-resident-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    padding: 14px;
+    border: 1px solid var(--simple-border);
+    border-radius: 14px;
+    gap: 12px 16px;
+  }
+
+  .simple-resident-table td {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .simple-resident-table td[data-label]::before {
+    content: attr(data-label);
+    font-weight: 650;
+    color: var(--simple-text);
+  }
+
+  .simple-delivery-panel .simple-resident-table td .simple-voter-input {
+    width: 100%;
+    min-width: 0;
+    font-size: 1rem;
+  }
+
+  .simple-resident-table .resident-remove {
+    grid-column: 1 / -1;
+    justify-items: end;
+  }
+}
+
+@container residents (max-width: 34rem) {
+  .simple-resident-table tr {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+
+  .simple-resident-table .simple-voter-secondary {
+    min-height: 44px;
+  }
 }
 
 .simple-resident-issued {

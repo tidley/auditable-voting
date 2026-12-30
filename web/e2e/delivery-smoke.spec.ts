@@ -42,7 +42,7 @@ test("resident email admission: one import, editable table, masked codes and exa
 
   await section.getByRole("button", { name: "Use 24 hours" }).click();
   await expect(section.getByText("Default expiry set to 24 hours from now.")).toBeVisible();
-  await expect(page.getByRole("spinbutton", { name: /^year,/ })).toHaveAttribute("aria-valuenow", String(new Date().getFullYear()));
+  await expect(page.getByRole("spinbutton", { name: /^year,/ })).toHaveAttribute("aria-valuenow", String(new Date(Date.now() + 86400000).getFullYear()));
   await section.getByRole("button", { name: "Generate admission codes" }).click();
   await expect(section.getByRole("button", { name: "Choose date and time Code expiry" })).toBeDisabled();
 
@@ -51,8 +51,16 @@ test("resident email admission: one import, editable table, masked codes and exa
     await expect(row.locator("code")).toHaveText("•••••-•••••");
     await expect(row.getByRole("button", { name: "Copy code", exact: true })).toHaveCount(0);
   }
+  for (const width of [320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 780 });
+    expect(await section.locator(".simple-resident-table-wrap").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await section.getByRole("button", { name: "Copy email · alice@example.test" }).click();
+  const mail = await page.evaluate(() => navigator.clipboard.readText());
+  expect(mail).not.toContain("Bob Baker");
   await section.getByRole("button", { name: "Reveal code for resident 401" }).click();
   const firstCode = await section.getByLabel("Code for resident 401", { exact: true }).locator("code").innerText();
+  expect(mail).toContain(`#admission_code=${firstCode.replace("-", "")}`);
   expect(firstCode).toMatch(/^[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}$/);
   await section.getByRole("button", { name: "Copy code for resident 401" }).click();
   await expect(section.getByRole("button", { name: "Copied code for resident 401", exact: true })).toBeVisible();

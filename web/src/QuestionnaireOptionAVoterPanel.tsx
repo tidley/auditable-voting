@@ -8,7 +8,7 @@ import {
   fetchQuestionnaireDefinitions,
   fetchQuestionnairePrivateInviteStatus,
 } from "./questionnaireTransport";
-import { buildQuestionnaireInviteUrl, parseInviteFromUrl } from "./questionnaireInvite";
+import { buildQuestionnaireInviteUrl, parseInviteFromUrl, takeEmailAdmission } from "./questionnaireInvite";
 import { createSignerService, SignerServiceError, type SignerService } from "./services/signerService";
 import {
   QuestionnaireOptionAVoterRuntime,
@@ -829,6 +829,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const t = useTSafe();
   const [runtime, setRuntime] = useState<QuestionnaireOptionAVoterRuntime | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [fromEmail, setFromEmail] = useState(false);
   const [paperBallotCode, setPaperBallotCode] = useState("");
   const [olderCode, setOlderCode] = useState(false);
   const [codeInvalid, setCodeInvalid] = useState(false);
@@ -941,6 +942,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   useEffect(() => {
     if (previousElectionIdRef.current !== currentQuestionnaireId) {
       setQuestionnaireStarted(false);
+      setFromEmail(false);
       setPaperBallotCode("");
       setPaperBallotMasterlistNumber("");
       setOlderCode(false);
@@ -980,6 +982,15 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     : null;
   const waitForAdmissionCode = inviteContext.electionId === currentQuestionnaireId
     && new URLSearchParams(window.location.search).get("admission") === "code";
+  useEffect(() => {
+    if (settingsMode || !waitForAdmissionCode || !snapshot?.loginVerified || snapshot.electionId !== currentQuestionnaireId) return;
+    const code = takeEmailAdmission(currentQuestionnaireId, inviteContext.coordinatorNpub ?? "");
+    if (!code || snapshot.credentialReady || snapshot.submission) return;
+    setPaperBallotCode(code);
+    const legacy = /[A-Z]/.test(code);
+    setOlderCode(legacy);
+    setFromEmail(!legacy);
+  }, [settingsMode, waitForAdmissionCode, currentQuestionnaireId, inviteContext.coordinatorNpub, snapshot?.loginVerified, snapshot?.electionId, snapshot?.credentialReady, snapshot?.submission]);
   const autoRequestBlindSigningKeyReady = Boolean(
     (activeInvite?.electionId === currentQuestionnaireId ? activeInvite.blindSigningPublicKey : null)
     ?? (snapshot?.inviteMessage?.electionId === currentQuestionnaireId ? snapshot.inviteMessage.blindSigningPublicKey : null)
@@ -2821,6 +2832,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         masterlistNumber: olderCode ? paperBallotMasterlistNumber : "",
       });
       if (previousElectionIdRef.current !== currentQuestionnaireId) return;
+      setFromEmail(false);
       setPaperBallotCode("");
       setPaperBallotMasterlistNumber("");
       setOlderCode(false);
@@ -4577,6 +4589,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     && !sendingCode && !codeInvalid && (!codeHasLetters || Boolean(paperBallotMasterlistNumber.trim()))
     && isPaperBallotCode(paperBallotCode);
   const paperBallotAccess = !snapshot?.credentialReady && !snapshot?.submission ? <div className='simple-paper-ballot-access'>
+    {fromEmail ? <p className='simple-voter-note'>{t("emailAdmissionReady")}</p> : <>
     <p className='simple-voter-note'>{snapshot?.blindRequest?.paperBallotAdmissionKey
       ? t("admissionCorrect")
       : t("admissionHint")}</p>
@@ -4599,10 +4612,12 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       <p className='simple-voter-note'>{t("olderNumber")}</p>
     </details>
     {codeHasLetters && !olderCode && <p className='simple-voter-note'>{t("olderNumberHint")}</p>}
+    </>}
     <UiButton icon='key' variant={enteringCode ? 'primary' : 'secondary'}
       className={enteringCode ? 'simple-voter-primary' : 'simple-voter-secondary'} isDisabled={!canUseCode} onPress={() => void requestPaperBallot()}>
-      {sendingCode ? t("requestingCode") : t("useCode")}
+      {sendingCode ? t("requestingCode") : fromEmail ? t("requestBallot") : t("useCode")}
     </UiButton>
+    {fromEmail && codeError && <button type="button" className="simple-voter-secondary" onClick={() => setFromEmail(false)}>{t("useCode")}</button>}
     {codeError && <p className='simple-voter-note' role='alert'>{codeError}</p>}
   </div> : null;
   const ballotStatusSection = (
@@ -4882,7 +4897,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
               <p className='simple-questionnaire-voter-description'>{questionnaireDescriptionText}</p>
             ) : null}
           </div>
-          <div className='simple-questionnaire-voter-landing-action'>
+          {!fromEmail && <div className='simple-questionnaire-voter-landing-action'>
             <UiButton
               icon='chevronRight'
               iconPosition='end'
@@ -4911,7 +4926,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                 );
               })()
             ) : null}
-          </div>
+          </div>}
         </section>
       ) : null}
 

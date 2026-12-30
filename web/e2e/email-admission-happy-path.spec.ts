@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error - the sender script is plain Node ESM without type declarations.
-import { buildAdmissionEmail, formatAdmissionCode, parseAdmissionBundle } from "../../scripts/otp-send-email.mjs";
+import { buildAdmissionEmail, parseAdmissionBundle } from "../../scripts/otp-send-email.mjs";
 import { InMemoryNostrRelay, installNostrRelay } from "./nostr-relay-shim";
 
 const MASTER = "901";
@@ -90,14 +90,6 @@ async function generateAdmissionCode(page: Page) {
   await expect(page.getByRole("status", { name: "Delivery readiness" })).toContainText("Ready");
 }
 
-async function enterAdmissionCode(page: Page, code: string) {
-  await expect(page.getByLabel("Admission code character 1 of 10", { exact: true })).toBeVisible();
-  for (let index = 0; index < code.length; index += 1) {
-    await page.getByLabel(`Admission code character ${index + 1} of 10`, { exact: true }).fill(code[index] ?? "");
-  }
-  await page.getByRole("button", { name: "Use admission code", exact: true }).click();
-}
-
 test("email admission happy path issues a credential and accepts a vote", async ({ browser }) => {
   test.setTimeout(240_000);
   const relay = new InMemoryNostrRelay();
@@ -129,18 +121,23 @@ test("email admission happy path issues a credential and accepts a vote", async 
   // the real builder so the test uses the code and link a resident would see.
   const message = buildAdmissionEmail(resident) as { subject: string; text: string; html: string };
   expect(message.text).not.toMatch(/Master-list number/i);
-  expect(message.text).toContain(`Admission code: ${formatAdmissionCode(resident.code)}`);
-  expect(message.text).toContain(`Select "Use admission code"`);
-  expect(message.text).toContain(resident.voteUrl);
-  expect(message.html).toContain(`href="${resident.voteUrl.replace(/&/g, "&amp;")}"`);
+  const link = message.text.split("\n").find(line => line.startsWith("http"))!;
+  expect(new URL(link).hash).toBe(`#admission_code=${resident.code}`);
+  expect(new URL(link).search).not.toContain(resident.code);
+  expect(message.text).not.toContain("Admission code:");
+  expect(message.html).toContain(`href="${link.replace(/&/g, "&amp;")}"`);
 
   const voterContext = await browser.newContext({
     recordVideo: { dir: test.info().outputPath("voter-video") },
   });
   const voter = await voterContext.newPage();
   await installNostrRelay(voter, relay);
-  await voter.goto(resident.voteUrl);
-  await enterAdmissionCode(voter, resident.code);
+  await voter.goto(link);
+  const request = voter.getByRole("button", { name: "Request ballot", exact: true });
+  await expect(request).toBeEnabled();
+  expect(voter.url()).not.toContain(resident.code);
+  expect(await voter.evaluate(() => JSON.stringify([history.state, localStorage, sessionStorage]))).not.toContain(resident.code);
+  await request.click();
   await voter.getByRole("button", { name: "Yes", exact: true }).click();
   await voter.getByRole("button", { name: "Submit", exact: true }).click({ timeout: 120_000 });
   await expect(voter.getByRole("heading", { name: "Vote reference" })).toBeVisible({ timeout: 120_000 });
