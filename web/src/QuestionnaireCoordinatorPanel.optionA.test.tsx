@@ -1890,8 +1890,16 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     act(() => receive({ ...online, heartbeatAt: new Date(Date.now() - 5000).toISOString() }));
     const connection = screen.getByRole("status", { name: "Guardian connection" });
     expect(connection.textContent).toBe("Guardian online");
+    const download = screen.getByRole("link", { name: /Download Guardian 0.1.53/ });
+    const url = download.getAttribute("href")!;
+    expect(url).toMatch(/^https:\/\/blossom\.nsite\.run\/[a-f0-9]{64}$/);
     for (const attempt of [1, 2]) {
       fireEvent.click(await screen.findByRole("button", { name: /Copy quick start|Copied/ }));
+      const command = vi.mocked(tryWriteClipboard).mock.calls.at(-1)![0];
+      expect(command.includes(url)).toBe(true);
+      expect(command.includes(url.split("/").pop()! + "  auditable-voting-worker-linux-x64-musl.tar.gz")).toBe(true);
+      expect(command.indexOf("sha256sum -c -")).toBeGreaterThan(command.indexOf("curl -L"));
+      expect(command.indexOf("tar -xzf")).toBeGreaterThan(command.indexOf("sha256sum -c -"));
       await waitFor(() => expect(connection.textContent).toBe("Waiting for Guardian…"));
       expect(connection.closest("[data-tone]")?.getAttribute("data-tone")).toBe("pending");
       act(() => receive({ ...online, heartbeatAt: new Date(Date.now() + 60000).toISOString() }));

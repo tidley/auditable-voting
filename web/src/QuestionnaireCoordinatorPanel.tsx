@@ -1182,6 +1182,8 @@ function escapeForPowerShellSingleQuotedString(value: string) {
 }
 
 type WorkerLauncherTarget = {
+  sha256?: string;
+  minimumVersion?: string;
   assetFilename: string;
   assetUrl: string;
   binaryFilename: string;
@@ -1202,7 +1204,8 @@ const WORKER_DEFAULT_RUST_LOG = "info,auditable_voting_worker=debug,nostr_relay_
 const WORKER_DEFAULT_POLL_SECONDS = "5";
 const WORKER_HEARTBEAT_SECONDS = "10";
 const WORKER_MINIMUM_VERSION = "0.1.52";
-const WORKER_RELEASE_DOWNLOAD_URL = "https://github.com/tidley/auditable-voting/releases/latest/download/auditable-voting-worker-linux-x64.tar.gz";
+const GUARDIAN_LINUX_SHA256 = "12859da437957b80bb3b8da306608db580b626c9d8b6e251be35d27a0f7c4b60";
+const GUARDIAN_LINUX_URL = `https://blossom.nsite.run/${GUARDIAN_LINUX_SHA256}`;
 const WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS = 2 * 60 * 1000;
 
 function buildWorkerDirectCommand(input: {
@@ -1251,7 +1254,7 @@ function buildWorkerDirectCommand(input: {
       "$ParsedVersion = ($VersionOutput -split '\\s+')[1]",
       "if (-not $ParsedVersion) { throw 'Unable to determine audit proxy version.' }",
       "if ([version]$ParsedVersion -lt $RequiredVersion) {",
-      `  throw \"Audit proxy version $ParsedVersion is below minimum $RequiredVersion. Download the latest release from ${WORKER_RELEASE_DOWNLOAD_URL} before continuing.\"`,
+      `  throw \"Audit proxy version $ParsedVersion is below minimum $RequiredVersion. Download from ${input.target.assetUrl} before continuing.\"`,
       "}",
       "",
       'Write-Host "Starting Guardian $ParsedVersion. Keep this running. Check setup in the Guardian tab."',
@@ -1277,6 +1280,9 @@ function buildWorkerDirectCommand(input: {
     '    if [ ! -x "$AUDIT_PROXY_BINARY" ]; then echo "Guardian binary not executable." >&2; exit 1; fi',
     '  else',
     `    curl -L --fail "${escapeForDoubleQuotedBash(input.target.assetUrl)}" -o "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || exit 1`,
+    ...(input.target.sha256 ? [
+      `    echo "${input.target.sha256}  ${escapeForDoubleQuotedBash(input.target.assetFilename)}" | sha256sum -c - || exit 1`,
+    ] : []),
     `    tar -xzf "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || exit 1`,
     `    chmod +x "./${escapedBinaryFilename}" || true`,
     legacyBinaryFilename ? `    if [ -e "./${escapedLegacyBinaryFilename}" ]; then chmod +x "./${escapedLegacyBinaryFilename}"; fi` : "",
@@ -1295,7 +1301,7 @@ function buildWorkerDirectCommand(input: {
     "    fi",
     "",
     '  fi',
-    `  WORKER_MINIMUM_VERSION="${WORKER_MINIMUM_VERSION}"`,
+    `  WORKER_MINIMUM_VERSION="${input.target.minimumVersion ?? WORKER_MINIMUM_VERSION}"`,
     '  WORKER_VERSION="$("$AUDIT_PROXY_BINARY" --version | awk \'{print $2}\')" || exit 1',
     "  if [ -z \"$WORKER_VERSION\" ]; then",
     '    echo "Unable to determine audit proxy version." >&2',
@@ -1308,7 +1314,7 @@ function buildWorkerDirectCommand(input: {
     '  WORKER_VERSION_VALUE="$(echo "$WORKER_VERSION" | awk -F. \'{printf "%d%03d%03d", $1, $2, $3}\')"',
     '  WORKER_MINIMUM_VERSION_VALUE="$(echo "$WORKER_MINIMUM_VERSION" | awk -F. \'{printf "%d%03d%03d", $1, $2, $3}\')"',
     "  if [ \"$WORKER_VERSION_VALUE\" -lt \"$WORKER_MINIMUM_VERSION_VALUE\" ]; then",
-    `    echo "Audit proxy version $WORKER_VERSION is below minimum $WORKER_MINIMUM_VERSION. Download the latest release from ${WORKER_RELEASE_DOWNLOAD_URL} before continuing." >&2`,
+    `    echo "Audit proxy version $WORKER_VERSION is below minimum $WORKER_MINIMUM_VERSION. Download from ${input.target.assetUrl} before continuing." >&2`,
     "    exit 1",
     "  fi",
     "",
@@ -3638,7 +3644,6 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     };
   }, [activeWorkerDelegation, coordinatorNpub, lastWorkerRevocationState, selectedWorkerStatus]);
   const workerReleaseBaseUrl = "https://github.com/tidley/auditable-voting/releases/latest/download";
-  const workerHelperDownloadUrl = `${workerReleaseBaseUrl}/auditable-voting-worker-linux-x64.tar.gz`;
   const workerLinuxArm64DownloadUrl = `${workerReleaseBaseUrl}/auditable-voting-worker-linux-arm64.tar.gz`;
   const workerLinuxArmv7DownloadUrl = `${workerReleaseBaseUrl}/auditable-voting-worker-linux-armv7.tar.gz`;
   const workerWindowsDownloadUrl = `${workerReleaseBaseUrl}/auditable-voting-worker-windows-x64.zip`;
@@ -3649,8 +3654,10 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
   );
   const workerLauncherTargets = useMemo<Record<string, WorkerLauncherTarget>>(() => ({
     linuxX64: {
-      assetFilename: "auditable-voting-worker-linux-x64.tar.gz",
-      assetUrl: workerHelperDownloadUrl,
+      assetFilename: "auditable-voting-worker-linux-x64-musl.tar.gz",
+      assetUrl: GUARDIAN_LINUX_URL,
+      sha256: GUARDIAN_LINUX_SHA256,
+      minimumVersion: "0.1.53",
       binaryFilename: "auditable-voting-worker-linux-x64",
       legacyBinaryFilename: "auditable-voting-worker",
       shell: "bash",
@@ -3684,7 +3691,6 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       shell: "bash",
     },
   }), [
-    workerHelperDownloadUrl,
     workerLinuxArm64DownloadUrl,
     workerLinuxArmv7DownloadUrl,
     workerMacOsArm64DownloadUrl,
@@ -6431,6 +6437,11 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                           {isCopyLabelActive("worker-direct-command") ? t("actionCopied") : t("guardianCopyCommand")}
                         </UiButton>
                       </div>
+                      {selectedWorkerDownloadTarget === "linuxX64" ? (
+                        <a className='guardian-download' href={GUARDIAN_LINUX_URL} target='_blank' rel='noopener noreferrer'>
+                          {t("guardianDownload")} · Linux x64 · Blossom
+                        </a>
+                      ) : null}
                       <p className='guardian-warning'>{t("guardianWarning")}</p>
                   </details>
                 </section>

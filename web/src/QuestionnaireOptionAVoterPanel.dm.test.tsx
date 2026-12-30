@@ -2711,7 +2711,22 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
 
     const { container } = render(<QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_grouped_complete"]} localVoterNpub={localVoterNpub} />);
 
+    expect(await screen.findByText("Question 2 of 2")).toBeTruthy();
+    const reference = container.querySelector<HTMLDetailsElement>(".simple-vote-receipt-dropdown")!;
+    expect(reference.open).toBe(true);
+    const yes = screen.getByRole("button", { name: "Yes" });
+    const initialAnswer = yes.getAttribute("aria-pressed");
+    await userEvent.click(yes);
+    expect(await screen.findByText("Vote already submitted")).toBeTruthy();
+    expect(yes.getAttribute("aria-pressed")).toBe(initialAnswer);
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByText("Vote already submitted")).toBeNull();
+    yes.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByText("Vote already submitted")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /Previous/ }));
     expect(await screen.findByText("Question 1 of 2")).toBeTruthy();
+    expect(screen.queryByText("Vote already submitted")).toBeNull();
     const progress = screen.getByLabelText("Question progress");
     expect(within(progress).getByText("Submitted")).toBeTruthy();
     expect(container.querySelector(".simple-questionnaire-voter-heading")?.textContent).not.toContain("Submitted");
@@ -3462,6 +3477,8 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
 
     expect(screen.queryByRole("region", { name: "Current question ballot IDs" })).toBeNull();
     const receiptRegion = await screen.findByRole("region", { name: "Vote reference details" });
+    await waitFor(() => expect(receiptRegion.closest("details")?.open).toBe(true));
+    await userEvent.click(screen.getByRole("button", { name: /Previous/ }));
     await userEvent.click(within(receiptRegion).getByText("Advanced details"));
     expect(within(receiptRegion).getByText("submission_question_one")).toBeTruthy();
     expect(within(receiptRegion).getByText(firstResponseNpub)).toBeTruthy();

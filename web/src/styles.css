@@ -8662,22 +8662,17 @@ input.simple-paper-code-character {
   text-transform: uppercase;
 }
 
-.simple-vote-receipt-finder .simple-identity-words-badge {
+.simple-vote-receipt-copy-line .simple-identity-words-badge,
+.simple-vote-receipt-copy-line-identity strong {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--simple-teal);
-  font-size: 1.125rem;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.simple-vote-receipt-finder .simple-vote-receipt-copy-line-identity strong {
   color: var(--simple-text);
-  font-size: clamp(1.25rem, 3vw, 1.8rem);
+  font-family: inherit;
+  font-size: clamp(1.125rem, 2.5vw, 1.375rem);
   font-weight: 700;
   letter-spacing: 0;
-  line-height: 1;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
@@ -9307,16 +9302,59 @@ input.simple-paper-code-character {
   min-width: 0;
 }
 
-.simple-vote-receipt-proxy-card-copy .simple-identity-words-badge {
-  color: var(--simple-teal);
+.simple-vote-receipt-proxy-card-copy .simple-identity-words-badge,
+.simple-vote-receipt-proxy-card-copy .simple-vote-receipt-copy-line-identity strong {
   font-size: 1rem;
-  font-weight: 700;
 }
 
-.simple-vote-receipt-proxy-card-copy .simple-vote-receipt-copy-line-identity strong {
+.guardian-download {
+  display: inline-block;
+  color: var(--simple-teal);
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}
+
+.simple-vote-locked-notice {
+  position: fixed;
+  z-index: 1000;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(28rem, calc(100vw - 24px));
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 10px 14px 16px;
+  border: 1px solid var(--simple-border-strong);
+  border-inline-start: 4px solid var(--simple-teal);
+  border-radius: 14px;
+  background: var(--simple-surface);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 22%);
+  color: var(--simple-teal);
+}
+
+.simple-vote-locked-notice [role="status"] {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  color: var(--simple-soft);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.simple-vote-locked-notice strong {
   color: var(--simple-text);
-  font-size: 0.96rem;
-  font-weight: 700;
+  font-size: 1rem;
+}
+
+.simple-vote-locked-notice .av-ui-button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 
 .simple-ballot-details-card {

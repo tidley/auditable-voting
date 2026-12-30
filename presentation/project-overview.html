@@ -407,7 +407,7 @@
     <p>The offline demo shares the application's palette, bundled fonts and controls. It uses task-focused screens with concise hints; deeper explanations stay in optional help.</p>
     <p>The live editor places each follow-up's parent link and themed answer condition before its number and prompt. Results cards, overview and submitted-answer details retain matching labels such as Q1, Q1-A, Q2 and Q2-A, including when filtered.</p>
     <p>Organiser flow: Prepare → Guardian → Voters → Results. Guardian names the delegated audit-proxy worker, not a proxy voter. Title and description stay visible; a non-blank description is required to go live. Questionnaire ID is inside Questionnaire settings. Back/Next only navigates. Optional settings and explanations expand on demand; voter management and results use separate workspaces. Publishing, invitations and code generation remain explicit actions.</p>
-    <p>After Go Live, select Copy quick start. Run the command on a trusted computer. It contains a private key. Leave Guardian running and keep the tab open for automatic setup. Blue means Configuration sent: add voters. Green means Active for this round. Open Guardian account to copy the key without revealing it. For paper codes, use Guardian 0.1.53 or later, or select Browser only.</p>
+    <p>After Go Live, select Copy quick start. On Linux x64, Quick start downloads Guardian 0.1.53 from Blossom and checks its SHA-256 before extraction unless you specify a local binary. Run the command on a trusted computer. It contains a private key. Leave Guardian running and keep the tab open for automatic setup. Blue means Configuration sent: add voters. Green means Active for this round. Open Guardian account to copy the key without revealing it. For paper codes, use Guardian 0.1.53 or later, or select Browser only.</p>
     <p>Paper instructions open as a separate A4 HTML document, ready to download, print or save as PDF. The expiry picker follows the theme; local input prints as UTC. Codes use a 5–5 format and ten entry boxes with automatic focus advance and paste support. The master-list field is compact without limiting ID length. Downloads contain admission codes and roster numbers: keep them private.</p>
     <p>Try the pre-filled questions, edit their wording or add required Yes/No questions before the simulated Go Live. Added answers appear in released records and results; reset restores the sample.</p>
     <div class="speaker-note">Open with the contradiction. Frame the entire deck as resolving a three-way tension: privacy, auditability, and deployability.</div>
@@ -533,7 +533,7 @@
         <div class="flow-box"><h4>Define</h4><p>Publish questions, eligibility and any signed private-worker policy.</p></div>
         <div class="flow-box"><h4>Admit</h4><p>General/private invite or paper code + number. Issuer checks eligibility.</p></div>
         <div class="flow-box"><h4>Issue</h4><p>Browser or Linux worker returns blind signatures. Voter unblinds locally.</p></div>
-        <div class="flow-box"><h4>Answer</h4><p>Paper codes stay off the ballot. After submitting, open Vote reference.</p></div>
+        <div class="flow-box"><h4>Answer</h4><p>Paper codes stay off the ballot. Vote reference opens after submission and on return. Use the code or three words to look up your vote.</p></div>
         <div class="flow-box"><h4>Verify</h4><p>Observer checks released proofs, duplicates and the final tally.</p></div>
       </div>
     </div>

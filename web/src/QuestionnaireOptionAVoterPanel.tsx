@@ -861,6 +861,13 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
   const [activeCredentialIndex, setActiveCredentialIndex] = useState(1);
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
+  const [lockedNotice, setLockedNotice] = useState(0);
+  const showLockedNotice = () => setLockedNotice(count => count + 1);
+  useEffect(() => {
+    if (!lockedNotice) return;
+    const timeout = window.setTimeout(() => setLockedNotice(0), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [lockedNotice]);
   const [encryptFreeTextByQuestionId, setEncryptFreeTextByQuestionId] = useState<Record<string, boolean>>({});
   const [submitInFlight, setSubmitInFlight] = useState(false);
   const [finalSubmissionPublishedElectionId, setFinalSubmissionPublishedElectionId] = useState<string | null>(null);
@@ -1122,6 +1129,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     () => activeQuestionGroupEntries.map(({ question }) => question.questionId),
     [activeQuestionGroupEntries],
   );
+  useEffect(() => setLockedNotice(0), [currentQuestionnaireId, activeQuestionIndex]);
   const submittedQuestionGroupKeys = useMemo(() => {
     const keys = new Set<string>();
     if (!perQuestionMode) {
@@ -1179,7 +1187,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const allQuestionResponsesSubmitted = perQuestionMode
     && questions.length > 0
     && credentialIndexes.every((credentialIndex) => (
-      questions.every((question) => submittedQuestionGroupKeys.has(groupKeyForQuestionId(question.questionId, credentialIndex)))
+      questions.every((question) => !visibleQuestionIdsByCredential.get(credentialIndex)?.has(question.questionId)
+        || submittedQuestionGroupKeys.has(groupKeyForQuestionId(question.questionId, credentialIndex)))
     ));
   const responseSubmittedForCurrentQuestionnaire = perQuestionMode
     ? activeQuestionSubmitted
@@ -1394,7 +1403,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   }, [credentialCount, questions.length]);
 
   useEffect(() => {
-    if (!perQuestionMode || questions.length === 0) {
+    if (!perQuestionMode || questions.length === 0 || allQuestionResponsesSubmitted) {
       return;
     }
     setActiveQuestionIndex((current) => {
@@ -1410,7 +1419,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       }
       return Math.min(Math.max(current, 0), questions.length - 1);
     });
-  }, [activeCredentialIndex, perQuestionMode, questions, submittedQuestionGroupKeys, submittedQuestionKey]);
+  }, [activeCredentialIndex, allQuestionResponsesSubmitted, perQuestionMode, questions, submittedQuestionGroupKeys, submittedQuestionKey]);
 
   useEffect(() => {
     setPrivateInviteBlock(null);
@@ -4152,6 +4161,24 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const decisionActorName = credentialIssuerIsProxy ? "audit proxy" : "organiser";
   const coordinatorLabel = coordinatorNpub ? deriveActorDisplayId(coordinatorNpub) : "Unknown";
   const displaySubmission = activeQuestionSubmission ?? null;
+  const referenceRef = useRef<HTMLDetailsElement>(null);
+  const completed = !settingsMode && (perQuestionMode ? allQuestionResponsesSubmitted : responseSubmittedForCurrentQuestionnaire);
+  const lastPage = questions.length - 1;
+  // Jump once on restoration or completion, without pulling a reviewer back on every relay update.
+  useEffect(() => {
+    if (completed && lastPage >= 0) setActiveQuestionIndex(lastPage);
+  }, [completed, currentQuestionnaireId, lastPage]);
+  const referenceReady = completed && Boolean(displaySubmission)
+    && (lastPage < 0 || activeQuestionIndex === lastPage);
+  const referenceAccepted = perQuestionMode
+    ? acceptedQuestionGroupKeys.has(activeQuestionScopeKey)
+    : snapshot?.submissionAccepted === true;
+  useEffect(() => {
+    const panel = referenceRef.current;
+    if (!referenceReady || !panel) return;
+    panel.open = true;
+    panel.scrollIntoView?.({ block: "nearest" });
+  }, [currentQuestionnaireId, referenceReady, referenceAccepted]);
   const displaySubmissionQuestion = perQuestionMode && activeQuestion ? activeQuestion : null;
   const submittedQuestionnaireId = displaySubmission?.payload?.electionId
     || displaySubmission?.electionId
@@ -4273,10 +4300,10 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
               questionSubmitted && !selectedYes ? "is-submitted-unselected" : "",
             ].filter(Boolean).join(" ")}
             aria-pressed={selectedYes}
-            isDisabled={questionSubmitted}
+            aria-disabled={questionSubmitted}
             onPress={() => {
               if (questionSubmitted) {
-                return;
+                return showLockedNotice();
               }
               setAnswers((current) => ({ ...current, [key]: "yes" }));
             }}
@@ -4292,10 +4319,10 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
               questionSubmitted && !selectedNo ? "is-submitted-unselected" : "",
             ].filter(Boolean).join(" ")}
             aria-pressed={selectedNo}
-            isDisabled={questionSubmitted}
+            aria-disabled={questionSubmitted}
             onPress={() => {
               if (questionSubmitted) {
-                return;
+                return showLockedNotice();
               }
               setAnswers((current) => ({ ...current, [key]: "no" }));
             }}
@@ -4324,7 +4351,11 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                 <input
                   type={question.multiSelect ? "checkbox" : "radio"}
                   checked={checked}
-                  disabled={questionSubmitted}
+                  aria-disabled={questionSubmitted}
+                  onClick={questionSubmitted ? event => {
+                    event.preventDefault();
+                    showLockedNotice();
+                  } : undefined}
                   onChange={() => {
                     if (questionSubmitted) {
                       return;
@@ -4366,25 +4397,23 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                   key={option.optionId}
                   className={`simple-questionnaire-rank-row${questionSubmitted ? " is-response-locked" : ""}`}
                   role='button'
-                  tabIndex={questionSubmitted ? -1 : 0}
+                  tabIndex={0}
                   aria-label={questionSubmitted
                     ? `${option.label} ranked #${rankedIndex + 1}`
                     : `Remove ${option.label} as #${rankedIndex + 1}`}
                   aria-disabled={questionSubmitted}
                   onClick={() => {
                     if (questionSubmitted) {
-                      return;
+                      return showLockedNotice();
                     }
                     removeRankedAnswer(question.questionId, option.optionId, credentialIndex);
                   }}
                   onKeyDown={(event) => {
-                    if (questionSubmitted) {
-                      return;
-                    }
                     if (event.key !== "Enter" && event.key !== " ") {
                       return;
                     }
                     event.preventDefault();
+                    if (questionSubmitted) return showLockedNotice();
                     removeRankedAnswer(question.questionId, option.optionId, credentialIndex);
                   }}
                 >
@@ -4436,8 +4465,8 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
                   key={option.optionId}
                   icon={false}
                   className={`simple-voter-secondary simple-questionnaire-rank-add${questionSubmitted ? " is-response-locked" : ""}`}
-                  onPress={() => addRankedAnswer(question.questionId, option.optionId, credentialIndex)}
-                  isDisabled={questionSubmitted}
+                  onPress={() => questionSubmitted ? showLockedNotice() : addRankedAnswer(question.questionId, option.optionId, credentialIndex)}
+                  aria-disabled={questionSubmitted}
                 >
                   <span className='simple-questionnaire-rank-add-option'>{option.label}</span>
                   {questionSubmitted ? null : (
@@ -4453,8 +4482,13 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
     return (
       <UiTextArea
         textAreaClassName='simple-voter-input simple-questionnaire-free-text'
-        isDisabled={questionSubmitted}
+        isReadOnly={questionSubmitted}
         textAreaProps={{
+          onClick: questionSubmitted ? showLockedNotice : undefined,
+          onKeyDown: event => {
+            if (questionSubmitted && !event.ctrlKey && !event.metaKey &&
+                (event.key.length === 1 || ["Enter", "Delete", "Backspace"].includes(event.key))) showLockedNotice();
+          },
           rows: 3,
           maxLength: question.maxLength ?? 500,
           value: typeof value === "string" ? value : "",
@@ -4758,6 +4792,16 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   return (
     <>
     {resendRequestMenuPortal}
+    {lockedNotice > 0 ? (
+      <div className='simple-vote-locked-notice'>
+        <UiIcon name='info' />
+        <div role='status' aria-atomic='true'>
+          <strong>{t("voteAlreadySubmitted")}</strong>
+          <span>{t("submittedAnswerLocked")}</span>
+        </div>
+        <UiButton icon='cancel' iconOnly aria-label={t("actionClose")} onPress={() => setLockedNotice(0)} />
+      </div>
+    ) : null}
     <div className='simple-voter-card simple-optiona-voter-page'>
       {props.showLoginAction !== false && !snapshot?.loginVerified ? (
         <div className='simple-questionnaire-header'>
@@ -5093,7 +5137,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
         <p className='simple-voter-note' role='status' aria-live='polite'>{status}</p>
       ) : null}
       {displaySubmission ? (
-        <details className='simple-auditor-dropdown simple-vote-receipt-dropdown'>
+        <details ref={referenceRef} className='simple-auditor-dropdown simple-vote-receipt-dropdown'>
           <summary className='simple-auditor-dropdown-head simple-vote-receipt-dropdown-head'>
             <span className='simple-vote-receipt-dropdown-title'>
               <span className='simple-voter-section-title' role='heading' aria-level={2}>Vote reference</span>
