@@ -157,6 +157,12 @@ export function hashPaperBallotCodeOnlyKey(input: { electionId: string; code: st
   return hashQuestionnaireInviteCode(`paper-ballot-admission:v2:${JSON.stringify([electionId, code])}`);
 }
 
+export function batchDefaultExpiry(now = new Date(), closeAt?: number): string {
+  const expiry = new Date(Math.min(now.getTime() + 24 * 60 * 60 * 1000, closeAt ? closeAt * 1000 : Infinity));
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${expiry.getFullYear()}-${pad(expiry.getMonth() + 1)}-${pad(expiry.getDate())}T${pad(expiry.getHours())}:${pad(expiry.getMinutes())}`;
+}
+
 export function paperBallotExpiryToIsoUtc(value: string | null | undefined) {
   const timestamp = Date.parse(value?.trim() ?? "");
   return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : "";

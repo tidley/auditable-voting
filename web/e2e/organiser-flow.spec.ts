@@ -4,7 +4,19 @@ for (const theme of ['light', 'dark'] as const) {
   test(`organiser follows a quiet sequential workspace in ${theme}`, async ({ page }) => {
     await page.routeWebSocket(/.*/, socket => socket.close());
     await page.addInitScript(theme => localStorage.setItem('av-theme', theme), theme);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async (text: string) => { document.body.dataset.keyCopied = String(text.startsWith('nsec1')); },
+      } });
+    });
     await page.goto('/dashboard.html?role=coordinator');
+    const language = page.locator('.simple-coordinator-sidebar .av-language-switcher');
+    await language.selectOption('fr');
+    await expect(page.getByLabel('Titre', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Gardien', exact: true })).toBeVisible();
+    await language.selectOption('ta');
+    await expect(page.getByText('கேள்வித்தாள் அமைப்புகள்', { exact: true })).toBeVisible();
+    await language.selectOption('en');
     await expect(page.getByLabel('Title', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Description', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Description', { exact: true })).toHaveAttribute('required', '');
@@ -25,7 +37,21 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByLabel('Enable close timer', { exact: true })).toBeChecked();
     await page.getByRole('button', { name: 'Next: Guardian', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Back: Prepare', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '1. Guardian account', exact: true })).toBeVisible();
+    await expect(page.locator('.simple-coordinator-sidebar .av-language-switcher')).toBeVisible();
+    await expect(page.locator('.guardian-dot')).toHaveAttribute('data-tone', 'idle');
+    await expect(page.getByLabel('Private key', { exact: true })).toBeHidden();
+    const account = page.getByText('Guardian account', { exact: true });
+    await account.click();
+    const key = page.getByLabel('Private key', { exact: true });
+    await expect(key).toHaveValue('');
+    await page.getByRole('button', { name: 'Copy private key', exact: true }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-key-copied', 'true');
+    await expect(key).toHaveValue('');
+    await page.getByRole('button', { name: 'Reveal', exact: true }).click();
+    await expect(key).not.toHaveValue('');
+    await account.click();
+    await expect(key).toHaveValue('');
+    await account.click();
     await expect(page.getByLabel('Guardian npub', { exact: true })).toBeVisible();
     // Opening the Guardian step must not silently switch a Browser-only round
     // to delegated mode.
@@ -41,9 +67,12 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByLabel('Voter npub', { exact: true })).toBeVisible();
     await expect(page.getByRole('status', { name: 'Ballot issuer status' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Printed admission codes', exact: true })).toBeHidden();
-    await page.locator('summary').filter({ hasText: 'Printed admission codes' }).click();
+    await page.locator('summary').filter({ hasText: 'Paper ballots' }).click();
     await expect(page.getByRole('heading', { name: 'Printed admission codes', exact: true })).toBeVisible();
-    await expect(page.getByText('Save or print codes before leaving. Do not generate another batch for the same roster.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Print before leaving. New codes do not cancel old ones.', { exact: true })).toBeVisible();
+    await language.selectOption('fr');
+    await expect(page.getByRole('heading', { name: 'Codes d’accès imprimés', exact: true })).toBeVisible();
+    await language.selectOption('en');
     for (const width of [1280, 375, 320]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);

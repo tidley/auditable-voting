@@ -115,7 +115,7 @@ function toHexPubkey(value?: string | null) {
   return /^[0-9a-f]{64}$/i.test(trimmed) ? trimmed.toLowerCase() : "";
 }
 
-function isAuthenticBlindResponseEvent(event: NostrEvent, response: QuestionnaireBlindResponseEvent) {
+export function isAuthenticBlindResponseEvent(event: NostrEvent, response: QuestionnaireBlindResponseEvent) {
   return verifyEvent(event) && event.pubkey.toLowerCase() === toHexPubkey(response.authorPubkey);
 }
 
@@ -504,6 +504,54 @@ function choosePreferredSubmissionDecision(
   return nextCreatedAt >= existingCreatedAt ? next : existing;
 }
 
+// One resolver per round. Never treat a decision's claimed coordinator as its signer.
+// Only look up a delegation if another key actually published a decision.
+export function decisionFilter() {
+  type Grant = { signer: string; start: number; end: number };
+  let cached: { round: string; coordinator: string; grants: Grant[]; checkedAt: number } | undefined;
+  return async (entries: QuestionnaireSubmissionDecisionEntry[], round: string, coordinatorNpub?: string, relays?: string[]) => {
+    const coordinator = toHexPubkey(coordinatorNpub);
+    if (!coordinator || !entries.length) return [];
+    const matching = entries.filter(({ event, decision }) => decision.questionnaireId === round
+      && toHexPubkey(decision.coordinatorPubkey) === coordinator && verifyEvent(event));
+    if (!matching.some(({ event }) => event.pubkey !== coordinator)) return matching;
+    if (cached?.round !== round || cached.coordinator !== coordinator || Date.now() - cached.checkedAt >= 60_000) {
+      // Fetch both control kinds in one round-scoped request. Do not turn a
+      // failed revocation read into permission, or cache an incomplete page.
+      const limit = 2_000;
+      const events = await queryQuestionnaireEvents(getQuestionnaireReadRelays(relays), {
+        authors: [coordinator], "#q": [round], limit,
+        kinds: [OPTIONA_WORKER_DELEGATION_KIND, OPTIONA_WORKER_DELEGATION_REVOCATION_KIND],
+      }).catch(() => null);
+      if (!events || events.length >= limit) return matching.filter(({ event }) => event.pubkey === coordinator);
+      const signed = events.filter((event) => event.pubkey === coordinator && verifyEvent(event));
+      // A revoked signer can backdate a new event. Its timestamp alone cannot
+      // establish that it signed before revocation; require the organiser instead.
+      const revoked = new Set<string>();
+      for (const event of signed) {
+        const revocation = parseWorkerDelegationRevocationEvent(event);
+        if (revocation?.electionId === round && toHexPubkey(revocation.coordinatorNpub) === coordinator) {
+          revoked.add(revocation.delegationId);
+        }
+      }
+      const grants: Grant[] = [];
+      for (const event of signed) {
+        const grant = parseWorkerDelegationEvent(event);
+        if (!grant || grant.electionId !== round || revoked.has(grant.delegationId)
+          || toHexPubkey(grant.coordinatorNpub) !== coordinator
+          || !grant.capabilities.includes("publish_submission_decisions")) continue;
+        const signer = toHexPubkey(grant.workerNpub);
+        if (!signer) continue;
+        grants.push({ signer, start: Math.floor(Date.parse(grant.issuedAt) / 1000), end: Date.parse(grant.expiresAt) / 1000 });
+      }
+      cached = { round, coordinator, grants, checkedAt: Date.now() };
+    }
+    const { grants } = cached;
+    return matching.filter(({ event }) => event.pubkey === coordinator || grants.some(({ signer, start, end }) =>
+      event.pubkey === signer && event.created_at >= start && event.created_at < end));
+  };
+}
+
 export function evaluateQuestionnaireBlindAdmissions(input: {
   entries: QuestionnaireBlindResponseEntry[];
   decisionEntries?: QuestionnaireSubmissionDecisionEntry[];
@@ -511,7 +559,7 @@ export function evaluateQuestionnaireBlindAdmissions(input: {
   requireVerifiedProofs?: boolean;
 }) {
   const ordered = dedupeBlindResponseEntries(input.entries);
-  const proofVerdictByResponseId = new Map<string, QuestionnaireBlindProofVerdict>(input.proofVerdicts ?? []);
+  const proofVerdictByEventId = new Map<string, QuestionnaireBlindProofVerdict>(input.proofVerdicts ?? []);
   const requireVerifiedProofs = input.requireVerifiedProofs ?? (input.proofVerdicts !== undefined);
   const latestDecisionBySubmissionId = new Map<string, QuestionnaireSubmissionDecisionEntry>();
   for (const entry of input.decisionEntries ?? []) {
@@ -529,10 +577,20 @@ export function evaluateQuestionnaireBlindAdmissions(input: {
   const acceptedResponseIds = new Set<string>();
   const decisions: QuestionnaireBlindAdmissionDecision[] = [];
 
+  const decisionFor = ({ response }: QuestionnaireBlindResponseEntry) => {
+    const candidate = latestDecisionBySubmissionId.get(response.responseId.trim());
+    return candidate?.decision.tokenNullifier === response.tokenNullifier ? candidate : undefined;
+  };
+  // Reserve each credential for an explicitly accepted response first. Keep
+  // canonical order within each group and still require a valid local proof.
+  if (latestDecisionBySubmissionId.size) {
+    const confirmed = (entry: QuestionnaireBlindResponseEntry) => Number(decisionFor(entry)?.decision.accepted === true);
+    ordered.sort((left, right) => confirmed(right) - confirmed(left));
+  }
   for (const entry of ordered) {
     const responseId = entry.response.responseId.trim();
-    const explicitDecision = latestDecisionBySubmissionId.get(responseId);
-    const proofVerdict = proofVerdictByResponseId.get(responseId);
+    const explicitDecision = decisionFor(entry);
+    const proofVerdict = proofVerdictByEventId.get(entry.event.id);
     const proofValid = proofVerdict?.verdict === "valid";
     if (requireVerifiedProofs && !proofValid) {
       const proofUnknown = proofVerdict?.verdict === "unknown";
@@ -551,29 +609,17 @@ export function evaluateQuestionnaireBlindAdmissions(input: {
       && !explicitDecision.decision.accepted
       && explicitDecision.decision.reason === "invalid_token_proof",
     );
-    if (explicitDecision && !verifiedResponseOverridesInvalidProof) {
+    if (explicitDecision && !explicitDecision.decision.accepted && !verifiedResponseOverridesInvalidProof) {
       decisions.push({
         ...entry,
-        accepted: explicitDecision.decision.accepted,
-        rejectionReason: explicitDecision.decision.accepted
-          ? null
-          : explicitDecision.decision.reason as QuestionnaireBlindAdmissionDecision["rejectionReason"],
+        accepted: false,
+        rejectionReason: explicitDecision.decision.reason as QuestionnaireBlindAdmissionDecision["rejectionReason"],
         decidedAt: explicitDecision.decision.decidedAt,
         decisionEventId: explicitDecision.event.id,
       });
-      if (explicitDecision.decision.accepted) {
-        for (const nullifier of responseNullifiers(entry.response)) {
-          acceptedNullifiers.add(nullifier);
-        }
-        for (const commitment of responseTokenCommitments(entry.response)) {
-          acceptedTokenCommitments.add(commitment);
-        }
-        if (responseId) {
-          acceptedResponseIds.add(responseId);
-        }
-      }
       continue;
     }
+    // Even an accepted decision must not count a conflicting payload twice.
     if (responseId && acceptedResponseIds.has(responseId)) {
       decisions.push({
         ...entry,
@@ -613,8 +659,8 @@ export function evaluateQuestionnaireBlindAdmissions(input: {
       ...entry,
       accepted: true,
       rejectionReason: null,
-      decidedAt: null,
-      decisionEventId: null,
+      decidedAt: explicitDecision?.decision.accepted ? explicitDecision.decision.decidedAt : null,
+      decisionEventId: explicitDecision?.decision.accepted ? explicitDecision.event.id : null,
     });
   }
 
@@ -627,6 +673,9 @@ export function evaluateQuestionnaireBlindAdmissions(input: {
     ),
   };
 }
+
+// A live render revisits older entries. Never key proof validity by a claimed response ID.
+const checkedProofs = new WeakMap<QuestionnaireBlindResponseEvent, string>();
 
 export async function verifyQuestionnaireBlindResponseProofVerdicts(input: {
   entries: QuestionnaireBlindResponseEntry[];
@@ -642,7 +691,7 @@ export async function verifyQuestionnaireBlindResponseProofVerdicts(input: {
       continue;
     }
     if (!publicKey) {
-      verdicts.set(responseId, {
+      verdicts.set(entry.event.id, {
         verdict: "unknown",
         reason: "definition_blind_signing_public_key_absent",
         component,
@@ -654,13 +703,15 @@ export async function verifyQuestionnaireBlindResponseProofVerdicts(input: {
     return verdicts;
   }
 
+  const key = JSON.stringify(publicKey);
   await Promise.all(input.entries.map(async (entry) => {
     const responseId = entry.response.responseId.trim();
     if (!responseId) {
       return;
     }
     const proofs = responseTokenProofs(entry.response);
-    const valid = (await Promise.all(proofs.map((proof) => verifyQuestionnaireBlindSignature({
+    const fingerprint = JSON.stringify([key, entry.response.questionnaireId, proofs]);
+    const valid = checkedProofs.get(entry.response) === fingerprint || (await Promise.all(proofs.map((proof) => verifyQuestionnaireBlindSignature({
       publicKey,
       message: buildQuestionnaireBlindTokenSignedMessage({
         questionnaireId: entry.response.questionnaireId,
@@ -670,7 +721,8 @@ export async function verifyQuestionnaireBlindResponseProofVerdicts(input: {
       }),
       signature: proof.signature,
     })))).every(Boolean);
-    verdicts.set(responseId, {
+    if (valid) checkedProofs.set(entry.response, fingerprint);
+    verdicts.set(entry.event.id, {
       verdict: valid ? "valid" : "invalid",
       reason: valid ? null : "token_proof_signature_invalid",
       component,
@@ -865,40 +917,23 @@ export async function fetchQuestionnaireActiveWorkerDelegationForCapability(inpu
   if (input.coordinatorNpub?.trim() && !expectedCoordinatorHex) {
     return null;
   }
-  const delegationEvents = await fetchQuestionnaireEventsWithFallback({
-    questionnaireId: input.questionnaireId,
-    kind: OPTIONA_WORKER_DELEGATION_KIND,
-    relays: input.relays,
-    readRelayLimit: input.readRelayLimit,
-    preferKindOnly: true,
-    limit: 200,
-    parseQuestionnaireIdFromEvent: (event) => parseWorkerDelegationEvent(event)?.electionId ?? null,
-  });
-  const coordinatorDelegationEvents = await fetchWorkerControlEventsByCoordinator({
-    questionnaireId: input.questionnaireId,
-    kind: OPTIONA_WORKER_DELEGATION_KIND,
-    relays: input.relays,
-    readRelayLimit: input.readRelayLimit,
-    coordinatorNpub: input.coordinatorNpub,
-  });
-  const revocationEvents = await fetchQuestionnaireEventsWithFallback({
-    questionnaireId: input.questionnaireId,
-    kind: OPTIONA_WORKER_DELEGATION_REVOCATION_KIND,
-    relays: input.relays,
-    readRelayLimit: input.readRelayLimit,
-    preferKindOnly: true,
-    limit: 200,
-    parseQuestionnaireIdFromEvent: (event) => parseWorkerDelegationRevocationEvent(event)?.electionId ?? null,
-  });
-  const coordinatorRevocationEvents = await fetchWorkerControlEventsByCoordinator({
-    questionnaireId: input.questionnaireId,
-    kind: OPTIONA_WORKER_DELEGATION_REVOCATION_KIND,
-    relays: input.relays,
-    readRelayLimit: input.readRelayLimit,
-    coordinatorNpub: input.coordinatorNpub,
-  });
+  const fetchControls = async (kind: number, parse: (event: Pick<NostrEvent, "kind" | "content">) => { electionId: string } | null) => {
+    // Older controls may be discoverable only by author. Both lookups are independent.
+    const [tagged, byCoordinator] = await Promise.all([
+      fetchQuestionnaireEventsWithFallback({
+        questionnaireId: input.questionnaireId, kind, relays: input.relays,
+        readRelayLimit: input.readRelayLimit, preferKindOnly: true, limit: 200,
+        parseQuestionnaireIdFromEvent: (event) => parse(event)?.electionId ?? null,
+      }),
+      fetchWorkerControlEventsByCoordinator({ ...input, kind }),
+    ]);
+    return mergeEventsById(tagged.events, byCoordinator);
+  };
+  const delegationEvents = await fetchControls(OPTIONA_WORKER_DELEGATION_KIND, parseWorkerDelegationEvent);
+  if (!delegationEvents.length) return null;
+  const revocationEvents = await fetchControls(OPTIONA_WORKER_DELEGATION_REVOCATION_KIND, parseWorkerDelegationRevocationEvent);
   const revocationIds = new Set(
-    mergeEventsById(revocationEvents.events, coordinatorRevocationEvents)
+    revocationEvents
       .map((event) => ({ event, revocation: parseWorkerDelegationRevocationEvent(event) }))
       .filter((entry): entry is { event: NostrEvent; revocation: WorkerDelegationRevocation } => Boolean(entry.revocation))
       .filter((entry) => entry.revocation.electionId === input.questionnaireId)
@@ -913,7 +948,7 @@ export async function fetchQuestionnaireActiveWorkerDelegationForCapability(inpu
       .map((entry) => entry.revocation.delegationId),
   );
   const nowMs = Date.now();
-  const active = mergeEventsById(delegationEvents.events, coordinatorDelegationEvents)
+  const active = delegationEvents
     .map((event) => ({ event, delegation: parseWorkerDelegationEvent(event) }))
     .filter((entry): entry is { event: NostrEvent; delegation: WorkerDelegationCertificate } => Boolean(entry.delegation))
     .filter((entry) => entry.delegation.electionId === input.questionnaireId)

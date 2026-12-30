@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { tryWriteClipboard } from "./clipboard";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19 } from "nostr-tools";
 import { QUESTIONNAIRE_DEFINITION_KIND } from "./questionnaireNostr";
 
@@ -36,6 +37,8 @@ vi.mock("./sharedNostrPool", () => ({
   }),
 }));
 
+vi.mock("./clipboard", () => ({ tryWriteClipboard: vi.fn().mockResolvedValue(true) }));
+
 vi.mock("./questionnaireWorkerDelegation", async () => {
   const actual = await vi.importActual<typeof import("./questionnaireWorkerDelegation")>("./questionnaireWorkerDelegation");
   return {
@@ -60,6 +63,7 @@ vi.mock("./questionnaireOptionABlindDm", async () => {
   const actual = await vi.importActual<typeof import("./questionnaireOptionABlindDm")>("./questionnaireOptionABlindDm");
   return {
     ...actual,
+    subscribeOptionAWorkerStatusDms: vi.fn().mockReturnValue(() => undefined),
     fetchOptionAWorkerStatusDms: vi.fn().mockResolvedValue([]),
     fetchOptionAWorkerStatusDmsWithNsec: vi.fn().mockResolvedValue([]),
     subscribePrivateQueueProgressDmsWithNsec: vi.fn().mockReturnValue({ close: vi.fn() }),
@@ -86,10 +90,10 @@ vi.mock("./questionnaireOptionABlindDm", async () => {
 
 import QuestionnaireCoordinatorPanel, { checkQuestionnaireDefinitionCollision } from "./QuestionnaireCoordinatorPanel";
 import { loadCoordinatorState, loadElectionSummary, saveCoordinatorState, upsertElectionSummary } from "./questionnaireOptionAStorage";
-import { readCachedQuestionnaireDefinitionReference, storeCachedQuestionnaireDefinition } from "./questionnaireDefinitionCache";
+import { readCachedQuestionnaireDefinition, readCachedQuestionnaireDefinitionReference, storeCachedQuestionnaireDefinition } from "./questionnaireDefinitionCache";
 import { buildSimpleNamespacedLocalStorageKey } from "./simpleLocalState";
 import { generateQuestionnaireBlindKeyPair, toQuestionnaireBlindPublicKey } from "./questionnaireBlindSignature";
-import { fetchOptionAWorkerStatusDms, fetchOptionAWorkerStatusDmsWithNsec, publishOptionAWorkerDelegationDm, publishOptionAWorkerElectionConfigDm, subscribePrivateQueueProgressDmsWithNsec } from "./questionnaireOptionABlindDm";
+import { subscribeOptionAWorkerStatusDms, fetchOptionAWorkerStatusDms, fetchOptionAWorkerStatusDmsWithNsec, publishOptionAWorkerDelegationDm, publishOptionAWorkerElectionConfigDm, subscribePrivateQueueProgressDmsWithNsec } from "./questionnaireOptionABlindDm";
 import { questionnaireDefinitionEventHash, questionnaireDefinitionHash } from "./questionnaireDefinitionReference";
 import { createWorkerDelegationCertificate, loadStoredWorkerDelegation, nextWorkerElectionConfigVersion, publishWorkerDelegationCertificate, upsertStoredWorkerDelegation, type WorkerCapability } from "./questionnaireWorkerDelegation";
 
@@ -335,7 +339,9 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
 
     expect(idInput.value).toMatch(/^q_\d{6}_\d{6}$/);
     expect(idInput.value).not.toBe(previousId);
-    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLTextAreaElement;
+    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLInputElement;
+    expect(workerNsecInput.value).not.toMatch(/^nsec1/);
+    fireEvent.click(screen.getByText("Reveal"));
     await waitFor(() => {
       expect(workerNsecInput.value).toMatch(/^nsec1/);
       expect(workerNpubInput.value).toMatch(/^npub1/);
@@ -412,7 +418,9 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     );
 
     const workerNpubInput = await screen.findByLabelText("Guardian npub") as HTMLInputElement;
-    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLTextAreaElement;
+    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLInputElement;
+    expect(workerNsecInput.value).not.toMatch(/^nsec1/);
+    fireEvent.click(screen.getByText("Reveal"));
     await waitFor(() => {
       expect(workerNpubInput.value).toMatch(/^npub1/);
       expect(workerNpubInput.value).not.toBe(staleWorkerNpub);
@@ -420,8 +428,11 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     });
 
     expect(screen.getByRole("button", { name: "Copy quick start" })).toBeTruthy();
+    fireEvent.click(screen.getByText("Connection details"));
     expect((screen.getByRole("button", { name: "Confirm configuration" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByText("3. Confirm connection")).toBeTruthy();
+    expect(screen.getByRole("status", { name: "Guardian connection" })).toBeTruthy();
+    fireEvent.click(screen.getByText("Hide key"));
+    expect(workerNsecInput.value).not.toMatch(/^nsec1/);
   });
 
   it("does not replace the generated setup account with an older proxy heartbeat", async () => {
@@ -579,9 +590,12 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     const coordinatorNsec = nip19.nsecEncode(coordinatorSecret);
     render(<QuestionnaireCoordinatorPanel view='build' buildPage='proxy' coordinatorNpub={coordinatorNpub} coordinatorNsec={coordinatorNsec} />);
 
+    fireEvent.click(screen.getByText("Guardian account"));
     fireEvent.click(screen.getByRole("button", { name: "New account" }));
 
-    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLTextAreaElement;
+    const workerNsecInput = await screen.findByLabelText("Private key") as HTMLInputElement;
+    expect(workerNsecInput.value).not.toMatch(/^nsec1/);
+    fireEvent.click(screen.getByText("Reveal"));
     const workerNpubInput = screen.getByLabelText("Guardian npub") as HTMLInputElement;
     const generatedWorkerNsec = workerNsecInput.value;
     const generatedWorkerNpub = workerNpubInput.value;
@@ -596,7 +610,12 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     cleanup();
     render(<QuestionnaireCoordinatorPanel view='build' buildPage='proxy' coordinatorNpub={coordinatorNpub} coordinatorNsec={coordinatorNsec} />);
 
-    const restoredWorkerNsecInput = await screen.findByLabelText("Private key") as HTMLTextAreaElement;
+    const restoredWorkerNsecInput = await screen.findByLabelText("Private key") as HTMLInputElement;
+    expect(restoredWorkerNsecInput.value).not.toContain(generatedWorkerNsec);
+    fireEvent.click(screen.getByLabelText("Copy private key"));
+    expect(tryWriteClipboard).toHaveBeenCalledWith(generatedWorkerNsec);
+    expect(restoredWorkerNsecInput.value).not.toContain(generatedWorkerNsec);
+    fireEvent.click(screen.getByText("Reveal"));
     await waitFor(() => {
       expect((screen.getByLabelText("Guardian npub") as HTMLInputElement).value).toMatch(/^npub1/);
       expect((screen.getByLabelText("Guardian npub") as HTMLInputElement).value).toBe(generatedWorkerNpub);
@@ -1176,7 +1195,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       expect((screen.getByLabelText("Questionnaire ID") as HTMLInputElement).value).toBe("q_new_round_no_roster");
     });
     expect(screen.queryByRole("button", { name: "Publish to invited voters" })).toBeNull();
-    expect(screen.getByText(/No invited-voter roster will be carried into this round/)).toBeTruthy();
+    expect(screen.getByText(/No voter list carried over/)).toBeTruthy();
     const publishButton = screen.getByRole("button", { name: "Publish new round" });
     await waitFor(() => expect(publishButton.matches(":disabled")).toBe(false));
     fireEvent.click(publishButton);
@@ -1610,6 +1629,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
 
     fireEvent.change(await screen.findByLabelText("Mode"), { target: { value: "delegated_worker" } });
     fireEvent.change(await screen.findByLabelText("Guardian npub"), { target: { value: workerNpub } });
+    fireEvent.click(screen.getByText("Connection details"));
     fireEvent.click(screen.getByRole("button", { name: "Confirm configuration" }));
 
     await waitFor(() => {
@@ -1707,10 +1727,11 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
 
     fireEvent.change(await screen.findByLabelText("Mode"), { target: { value: "delegated_worker" } });
     fireEvent.change(await screen.findByLabelText("Guardian npub"), { target: { value: workerNpub } });
+    fireEvent.click(screen.getByText("Connection details"));
     fireEvent.click(screen.getByRole("button", { name: "Confirm configuration" }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Audit proxy configured/i)).toBeTruthy();
+      expect(loadStoredWorkerDelegation(publicDefinition.questionnaireId)?.publicationPending).toBe(false);
     });
     expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledWith(expect.objectContaining({
       snapshot: expect.objectContaining({
@@ -1789,6 +1810,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
         knownVoterCount={0}
       />,
     );
+    fireEvent.click(screen.getByText("Connection details"));
     const confirmButton = await screen.findByRole("button", { name: "Confirm configuration" });
 
     let resolveDefinitionFetch!: (events: Array<typeof definitionEvent>) => void;
@@ -1832,6 +1854,59 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       bearerInviteCodes: [],
     });
     expect(snapshot?.expectedInviteeCount).toBe(snapshot?.whitelistNpubs?.length);
+  });
+
+  it("arms Browser only on copy, retries a failed certificate and resends to a restarted Guardian", async () => {
+    const secret = generateSecretKey();
+    const coordinatorNpub = nip19.npubEncode(getPublicKey(secret));
+    const coordinatorNsec = nip19.nsecEncode(secret);
+    const questionnaireId = "q_quick_start";
+    const key = await generateQuestionnaireBlindKeyPair();
+    const definition = {
+      ...makeDefinition({ questionnaireId, title: "Quick start", coordinatorNpub }),
+      blindSigningPublicKey: toQuestionnaireBlindPublicKey(key),
+    };
+    const election = {
+      electionId: questionnaireId, title: definition.title, description: "", state: "open" as const,
+      openedAt: new Date().toISOString(), closedAt: null, coordinatorNpub, blindSigningPublicKey: definition.blindSigningPublicKey,
+    };
+    storeCachedQuestionnaireDefinition(definition);
+    upsertElectionSummary(election);
+    saveCoordinatorState({ coordinatorNpub, state: {
+      election, whitelist: {}, bearerInviteCodes: {}, pendingBlindRequests: {}, issuedBlindResponses: {},
+      receivedSubmissions: {}, acceptedNullifiers: {}, acceptanceResults: {}, blindSigningPrivateKey: key,
+      lastUpdatedAt: election.openedAt,
+    } });
+    window.localStorage.setItem(buildSimpleNamespacedLocalStorageKey("coordinator.questionnaire-draft-data.v1"),
+      JSON.stringify({ questionnaireId, title: definition.title, questions: definition.questions, delegationMode: "browser_only" }));
+    const close = vi.fn();
+    vi.mocked(subscribeOptionAWorkerStatusDms).mockReturnValue(close);
+    vi.mocked(publishWorkerDelegationCertificate).mockRejectedValueOnce(new Error("Relay unavailable"));
+    render(<QuestionnaireCoordinatorPanel view='build' buildPage='proxy' coordinatorNpub={coordinatorNpub} coordinatorNsec={coordinatorNsec} />);
+    await waitFor(() => expect(subscribeOptionAWorkerStatusDms).toHaveBeenCalled());
+    const receive = vi.mocked(subscribeOptionAWorkerStatusDms).mock.calls.at(-1)![0].onSnapshot;
+    const workerNpub = (screen.getByLabelText("Guardian npub") as HTMLInputElement).value;
+    const online = { type: "worker_status", schemaVersion: 1, state: "online", coordinatorNpub, workerNpub } as const;
+    act(() => receive({ ...online, heartbeatAt: new Date(Date.now() - 5000).toISOString() }));
+    const connection = screen.getByRole("status", { name: "Guardian connection" });
+    expect(connection.textContent).toBe("Guardian online");
+    for (const attempt of [1, 2]) {
+      fireEvent.click(await screen.findByRole("button", { name: /Copy quick start|Copied/ }));
+      await waitFor(() => expect(connection.textContent).toBe("Waiting for Guardian…"));
+      expect(connection.closest("[data-tone]")?.getAttribute("data-tone")).toBe("pending");
+      act(() => receive({ ...online, heartbeatAt: new Date(Date.now() + 60000).toISOString() }));
+      expect(publishOptionAWorkerDelegationDm).toHaveBeenCalledTimes(attempt - 1);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      act(() => receive({ ...online, heartbeatAt: new Date().toISOString() }));
+      await waitFor(() => expect(connection.textContent).toBe(attempt === 1 ? "Setup failed" : "Configuration sent"));
+      expect(connection.closest("[data-tone]")?.getAttribute("data-tone")).toBe(attempt === 1 ? "error" : "sent");
+      expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledTimes(attempt);
+      expect(publishWorkerDelegationCertificate).toHaveBeenCalledTimes(attempt);
+      expect(loadStoredWorkerDelegation(questionnaireId)?.publicationPending).toBe(attempt === 1);
+      if (attempt === 2) expect(screen.queryByText("Confirm configuration")).toBeNull();
+    }
+    cleanup();
+    expect(close).toHaveBeenCalled();
   });
 
   it("synchronises a complete config when the selected active proxy appears without republishing its delegation", async () => {
@@ -1915,7 +1990,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       buildSimpleNamespacedLocalStorageKey("coordinator.worker-credentials.v1"),
       JSON.stringify({ [coordinatorNpub]: { nsec: workerNsec, npub: workerNpub } }),
     );
-    vi.mocked(fetchOptionAWorkerStatusDmsWithNsec).mockResolvedValue([{
+    const heartbeat = {
       type: "worker_status",
       schemaVersion: 1,
       workerNpub,
@@ -1925,13 +2000,25 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       delegationId: activeDelegation.delegationId,
       delegationState: "active",
       activeElectionId: questionnaireId,
-    }]);
+    } as const;
+    vi.mocked(fetchOptionAWorkerStatusDmsWithNsec).mockResolvedValue([heartbeat]).mockResolvedValueOnce([]);
 
     render(<QuestionnaireCoordinatorPanel view='build' buildPage='proxy' coordinatorNpub={coordinatorNpub} coordinatorNsec={coordinatorNsec} />);
 
+    await waitFor(() => expect(subscribeOptionAWorkerStatusDms).toHaveBeenCalled());
+    const receive = vi.mocked(subscribeOptionAWorkerStatusDms).mock.calls.at(-1)![0].onSnapshot;
+    act(() => receive({ ...heartbeat, activeElectionId: "another-round", heartbeatAt: new Date(Date.now() - 5000).toISOString() }));
     await waitFor(() => {
       expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledTimes(1);
     });
+    const connection = screen.getByRole("status", { name: "Guardian connection" });
+    await waitFor(() => expect(connection.textContent).toContain("Waiting for round confirmation"));
+    act(() => receive(heartbeat));
+    await waitFor(() => expect(connection.textContent).toBe("Active"));
+    expect(connection.closest("[data-tone]")?.getAttribute("data-tone")).toBe("active");
+    expect(screen.queryByText("Confirm configuration")).toBeNull();
+    act(() => receive({ ...heartbeat, state: "online", heartbeatAt: new Date(Date.now() - 3000).toISOString() }));
+    expect(connection.textContent).toBe("Active");
     expect(publishWorkerDelegationCertificate).not.toHaveBeenCalled();
     expect(publishOptionAWorkerDelegationDm).not.toHaveBeenCalled();
     expect(vi.mocked(publishOptionAWorkerElectionConfigDm).mock.calls[0]?.[0]?.snapshot).toMatchObject({
@@ -1955,7 +2042,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledTimes(1);
     expect(publishWorkerDelegationCertificate).not.toHaveBeenCalled();
     expect(publishOptionAWorkerDelegationDm).not.toHaveBeenCalled();
-    expect(screen.getByText(/config unchanged; DM sync skipped/)).toBeTruthy();
+    expect(screen.queryByText(/config unchanged|relay successes|Sending configuration/i)).toBeNull();
 
     const changedState = loadCoordinatorState({ coordinatorNpub, electionId: questionnaireId });
     expect(changedState).not.toBeNull();
@@ -2124,6 +2211,7 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     );
 
     fireEvent.change(await screen.findByLabelText("Mode"), { target: { value: "delegated_worker" } });
+    fireEvent.click(screen.getByText("Connection details"));
     const confirmButton = await screen.findByRole("button", { name: "Confirm configuration" });
     await waitFor(() => {
       expect(sharedNostrPoolMocks.querySync).toHaveBeenCalled();
@@ -2175,6 +2263,8 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     expect(configInput?.snapshot.definitionReference?.definitionEventId).toBe(publishedDefinitionEvent.id);
     expect(configInput?.snapshot.definitionReference?.definitionHash).toBe(questionnaireDefinitionEventHash(publishedDefinitionEvent.content));
     expect(configInput?.snapshot.definitionReference?.definitionHash).not.toBe(questionnaireDefinitionHash(staleCachedDefinition));
+    // Background sync must see the same published timestamps, not a newer draft.
+    expect(readCachedQuestionnaireDefinition(questionnaireId)).toEqual(configInput?.snapshot.definition);
     expect(readCachedQuestionnaireDefinitionReference(questionnaireId)).toMatchObject({
       definitionEventId: publishedDefinitionEvent.id,
       definitionHash: questionnaireDefinitionEventHash(publishedDefinitionEvent.content),
@@ -2186,7 +2276,8 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       failures: 1,
       relayResults: [],
     });
-    fireEvent.click(confirmButton);
+    // The first button unmounts while sending. Retry through the current control.
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm configuration" }));
     expect(await screen.findByText("Audit proxy configuration could not reach any relay.")).toBeTruthy();
   });
 });

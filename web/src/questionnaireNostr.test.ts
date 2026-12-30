@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  fetchQuestionnaireEventsWithFallback,
   getQuestionnaireReadRelays,
   parseQuestionnaireAdmissionAnnouncementEvent,
   QUESTIONNAIRE_ADMISSION_ANNOUNCEMENT_KIND,
@@ -47,6 +48,27 @@ describe("questionnaireNostr relay selection", () => {
 });
 
 describe("questionnaireNostr relay queries", () => {
+  it("recovers votes when a relay does not index round tags", async () => {
+    const event = { id: "legacy", kind: 6424, created_at: 100 };
+    sharedNostrPoolMocks.querySync.mockResolvedValueOnce([]).mockResolvedValue([event]);
+    const { events } = await fetchQuestionnaireEventsWithFallback({
+      questionnaireId: "round", kind: 6424, parseQuestionnaireIdFromEvent: () => "round",
+    });
+    expect(events).toEqual([event]);
+    expect(sharedNostrPoolMocks.querySync).toHaveBeenCalledTimes(2);
+    expect(sharedNostrPoolMocks.querySync.mock.calls[0][1]["#q"]).toEqual(["round"]);
+  });
+
+  it("recovers 1000 same-second submissions across the 500-event page boundary", async () => {
+    const burst = Array.from({ length: 1000 }, (_, i) => ({ id: String(i), created_at: 100, kind: 6424 }));
+    sharedNostrPoolMocks.querySync.mockImplementation(async (_, filter) => burst.slice(0, filter.limit));
+    const result = await fetchQuestionnaireEventsWithFallback({
+      questionnaireId: "burst", kind: 6424, limit: 1000, parseQuestionnaireIdFromEvent: () => "burst",
+    });
+    expect(new Set(result.events.map((event) => event.id)).size).toBe(1000);
+    expect(sharedNostrPoolMocks.querySync).toHaveBeenCalledTimes(2);
+  });
+
   it("times out stuck public relay queries", async () => {
     vi.useFakeTimers();
     sharedNostrPoolMocks.querySync.mockReturnValue(new Promise(() => undefined));

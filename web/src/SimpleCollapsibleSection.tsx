@@ -1,3 +1,4 @@
+import { useTSafe } from "./i18n/LanguageContext";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { UiButton } from "./ui/DesignLayer";
 
@@ -20,6 +21,7 @@ export default function SimpleCollapsibleSection({
   expandSignal?: number;
   hideToggle?: boolean;
 }) {
+  const t = useTSafe();
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const isCollapsed = hideToggle ? false : collapsed;
   const titleId = useId();
@@ -49,7 +51,7 @@ export default function SimpleCollapsibleSection({
               aria-controls={bodyId}
               onPress={() => setCollapsed((current) => !current)}
             >
-              {isCollapsed ? `Show ${titleToggleLabel}` : `Hide ${titleToggleLabel}`}
+              {t(isCollapsed ? "show" : "hide")} {titleToggleLabel}
             </UiButton>
           </h2>
         ) : (
@@ -68,7 +70,7 @@ export default function SimpleCollapsibleSection({
             aria-controls={bodyId}
             onPress={() => setCollapsed((current) => !current)}
           >
-            {isCollapsed ? "Show" : "Hide"}
+            {t(isCollapsed ? "show" : "hide")}
           </UiButton>
         ) : null}
       </div>

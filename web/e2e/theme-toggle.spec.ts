@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { InMemoryNostrRelay, installNostrRelay } from "./nostr-relay-shim";
 
 /**
  * Helper: assert a localStorage value.
@@ -84,6 +85,22 @@ for (const theme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('organiser footer fits when the draft fits, and stays reachable on short screens', async ({ page }) => {
+  await installNostrRelay(page, new InMemoryNostrRelay());
+  await page.setViewportSize({ width: 1080, height: 1767 });
+  await page.goto('/dashboard.html?role=coordinator');
+  await expect(page.getByLabel('Title', { exact: true })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const toggle = page.locator('.simple-theme-toggle');
+  await expect(toggle).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(toggle).not.toBeInViewport();
+  await toggle.scrollIntoViewIfNeeded();
+  await expect(toggle).toBeInViewport({ ratio: 1 });
+});
 
 test('theme toggle sits to the right of How it works without overlap', async ({ page }) => {
   await page.goto('/');

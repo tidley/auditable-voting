@@ -2,7 +2,8 @@ import { finalizeEvent, nip19, type NostrEvent } from "nostr-tools";
 import { publishToRelaysStaggered, queueNostrPublish } from "./nostrPublishQueue";
 import { buildNamespacedLocalStorageKey as buildSimpleNamespacedLocalStorageKey } from "./appStorageNamespace";
 import { getSharedNostrPool } from "./sharedNostrPool";
-import { normalizeRelaysRust } from "./wasm/auditableVotingCore";
+import type { WorkerElectionConfigSnapshot } from "./questionnaireOptionABlindDm";
+import { normalizeRelaysRust, sha256HexRust } from "./wasm/auditableVotingCore";
 import { mapRelayPublishResult } from "./nostrPublishResult";
 import { decodeNsec } from "./nostrIdentity";
 import { DEFAULT_NOSTR_PUBLIC_RELAYS as SIMPLE_PUBLIC_RELAYS } from "./nostrRelayConfig";
@@ -74,6 +75,22 @@ export type WorkerStatusSnapshot = {
   advertisedRelays?: string[];
 };
 
+function stableConfigValue(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableConfigValue).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>).filter(([, entry]) => entry !== undefined).sort(([left], [right]) => left.localeCompare(right));
+  return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stableConfigValue(entry)}`).join(",")}}`;
+}
+
+export function workerElectionConfigSyncKey(snapshot: WorkerElectionConfigSnapshot) {
+  const { configVersion: _configVersion, sentAt: _sentAt, ...config } = snapshot;
+  return sha256HexRust(stableConfigValue(config));
+}
+
 export type StoredWorkerDelegation = {
   electionId: string;
   mode: "browser_only" | "delegated_worker";
@@ -81,6 +98,8 @@ export type StoredWorkerDelegation = {
   lastRevocation: WorkerDelegationRevocation | null;
   lastUpdatedAt: string;
   lastConfigVersion?: number;
+  /** Private setup started but no public certificate acknowledged yet. */
+  publicationPending?: boolean;
   /** Canonical configuration delivered successfully for the active delegation. */
   lastConfigSyncKey?: string;
 };
@@ -130,6 +149,7 @@ export function selectWorkerDelegationForConfig(input: {
 }) {
   const electionId = input.electionId.trim();
   const stored = input.storedDelegation;
+  if (stored?.publicationPending) return null;
   const nowMs = (input.now ?? new Date()).getTime();
   const isValid = (delegation: WorkerDelegationCertificate | null | undefined) => {
     const expiresAtMs = Date.parse(delegation?.expiresAt ?? "");
@@ -174,6 +194,7 @@ export function upsertStoredWorkerDelegation(input: StoredWorkerDelegation) {
       lastUpdatedAt: input.lastUpdatedAt || new Date().toISOString(),
       lastConfigSyncKey: existing.lastConfigSyncKey,
       lastConfigVersion: existing.lastConfigVersion,
+      publicationPending: existing.publicationPending,
     };
     store[electionId] = next;
     writeStore(store);
@@ -195,6 +216,8 @@ export function upsertStoredWorkerDelegation(input: StoredWorkerDelegation) {
     ...input,
     electionId,
     lastUpdatedAt: input.lastUpdatedAt || new Date().toISOString(),
+    publicationPending: input.publicationPending ?? (existing?.activeDelegation?.delegationId === input.activeDelegation?.delegationId
+      ? existing?.publicationPending : undefined),
     lastConfigSyncKey: input.lastConfigSyncKey ?? (
       existing?.activeDelegation?.delegationId === input.activeDelegation?.delegationId
         ? existing?.lastConfigSyncKey
@@ -266,7 +289,7 @@ export function isDelegatedWorkerCapabilityEnabled(input: {
   now?: Date;
 }) {
   const state = loadStoredWorkerDelegation(input.electionId);
-  if (!state || state.mode !== "delegated_worker" || !state.activeDelegation) {
+  if (!state || state.publicationPending || state.mode !== "delegated_worker" || !state.activeDelegation) {
     return false;
   }
   const nowMs = (input.now ?? new Date()).getTime();

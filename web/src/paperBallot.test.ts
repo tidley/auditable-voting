@@ -19,7 +19,7 @@ describe("generatePaperBallot", () => {
     const ballot = generatePaperBallot({ definition: paperDefinition, masterlistNumber: "ML-001", code: "ABCD1234EF", expiresAt: "2030-01-01T00:00:00Z" });
     expect(ballot).toMatchObject({ questionnaireId: "q_paper", masterlistNumber: "ML-001", code: "ABCD1234EF" });
     expect(Object.keys(ballot)).not.toEqual(expect.arrayContaining(["voterNsec", "voterNpub", "serialNumber"]));
-    expect(ballot.questions[1].conditionInstruction).toBe('Answer only if question 1 (Do you agree?) is applicable and answered Yes. Otherwise leave blank.');
+    expect(ballot.questions[1].conditionInstruction).toBe('Answer only if you chose Yes for question 1. Otherwise leave blank.');
   });
 
   it("prints all-of selection semantics and requires the parent to be applicable", () => {
@@ -30,6 +30,6 @@ describe("generatePaperBallot", () => {
         showIf: { dependsOnQuestionId: "q1", requiredAnswer: { answerType: "multiple_choice", selectedOptionIds: ["a", "b"] } } },
     ] };
     const ballot = generatePaperBallot({ definition, masterlistNumber: "1", code: "ABCD1234EF", expiresAt: "2030-01-01T00:00:00Z" });
-    expect(ballot.questions[1].conditionInstruction).toBe('Answer only if question 1 (Choose projects) is applicable and includes all of: Garden; Library. Other selections are allowed. Otherwise leave blank.');
+    expect(ballot.questions[1].conditionInstruction).toBe('Answer only if you chose all of these for question 1: Garden; Library. Other choices are OK. Otherwise leave blank.');
   });
 });

@@ -276,7 +276,10 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
     expect(await screen.findByLabelText("Master-list number")).toBeTruthy();
     expect(screen.getByLabelText("Admission code character 1 of 10")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Use admission code" })).toBeTruthy();
-    await user.type(screen.getByLabelText("Admission code character 1 of 10"), "0123456789");
+    const first = screen.getByLabelText("Admission code character 1 of 10");
+    expect(first.getAttribute("inputmode")).toBe("numeric");
+    if (paperBallotAdmissionKey) expect(screen.getByText(/Mistyped your code/)).toBeTruthy();
+    await user.type(first, "0123456789");
     await user.click(screen.getByRole("button", { name: "Use admission code" }));
     await waitFor(() => expect(request).toHaveBeenCalledWith({ masterlistNumber: "", code: "0123456789" }));
     expect(screen.getByLabelText("Admission code character 1 of 10")).toBeTruthy();

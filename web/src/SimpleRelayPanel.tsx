@@ -1,3 +1,4 @@
+import { useTSafe } from "./i18n/LanguageContext";
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import SimpleCollapsibleSection from './SimpleCollapsibleSection';
 import {
@@ -13,11 +14,12 @@ import { UiButton, UiSwitch, UiTextField } from './ui/DesignLayer';
 
 type RelayStrength = 'checking' | 'strong' | 'fair' | 'weak' | 'offline';
 
+const relayLabels = { checking: "relayChecking", strong: "relayGood", fair: "relayOkay", weak: "relaySlow", offline: "relayOffline" } as const;
+
 type RelayProbe = {
   relay: string;
   strength: RelayStrength;
   latencyMs?: number;
-  detail: string;
 };
 
 const RELAY_PROBE_TIMEOUT_MS = 10000;
@@ -91,8 +93,6 @@ async function attemptRelayProbe(relay: string): Promise<RelayProbe> {
     relay,
     strength,
     latencyMs,
-    detail:
-      strength === 'strong' ? 'Good' : strength === 'fair' ? 'Okay' : 'Slow',
   };
 }
 
@@ -117,7 +117,6 @@ async function probeRelay(relay: string): Promise<RelayProbe> {
   return {
     relay,
     strength: 'offline',
-    detail: 'Offline',
   };
 }
 
@@ -145,11 +144,11 @@ function RelayProbeList({
   probesByRelay: Map<string, RelayProbe>;
   renderRelayAction?: (relay: string) => ReactNode;
 }) {
+  const t = useTSafe();
   const probes = useMemo(
     () => relays.map((relay) => probesByRelay.get(relay) ?? ({
       relay,
       strength: 'checking' as const,
-      detail: 'Checking',
     })),
     [probesByRelay, relays],
   );
@@ -162,7 +161,7 @@ function RelayProbeList({
           <li key={probe.relay} className='simple-relay-item'>
             <code className='simple-relay-url'>{probe.relay}</code>
             <span className={`simple-relay-status is-${probe.strength}`}>
-              {probe.detail}
+              {t(relayLabels[probe.strength])}
               {probe.latencyMs ? ` · ${probe.latencyMs} ms` : ''}
             </span>
             {renderRelayAction ? renderRelayAction(probe.relay) : null}
@@ -184,6 +183,7 @@ export default function SimpleRelayPanel({
   onQuestionnaireRelaysInputChange?: (value: string) => void;
   standalone?: boolean;
 }) {
+  const t = useTSafe();
   const [questionnaireRelayDraft, setQuestionnaireRelayDraft] = useState("");
   const publicRelays = useMemo(
     () => Array.from(new Set(SIMPLE_PUBLIC_RELAYS)),
@@ -228,7 +228,6 @@ export default function SimpleRelayPanel({
     setProbesByRelay(new Map(allDisplayedRelays.map((relay) => [relay, {
       relay,
       strength: 'checking',
-      detail: 'Checking',
     }])));
 
     void probeRelaysInBatches(allDisplayedRelays, (probe) => {
@@ -249,7 +248,7 @@ export default function SimpleRelayPanel({
   const questionnaireRelayStatus = !useDefaultQuestionnaireRelays && questionnaireRelayMetadata.length > 0
     ? `${questionnaireRelayMetadata.length} custom relay${questionnaireRelayMetadata.length === 1 ? "" : "s"} will be published in new questionnaire metadata.`
     : !useDefaultQuestionnaireRelays
-      ? "Add at least one relay, or turn Use default back on."
+      ? t("relayNeed")
       : "";
 
   const setQuestionnaireRelays = (relays: string[]) => {
@@ -276,8 +275,8 @@ export default function SimpleRelayPanel({
 
   return (
     <SimpleCollapsibleSection
-      title='Relays'
-      titleToggleLabel={standalone ? undefined : 'Relays'}
+      title={t("relaysLabel")}
+      titleToggleLabel={standalone ? undefined : t("relaysLabel")}
       defaultCollapsed={!standalone}
       renderWhenExpanded={!standalone}
       expandSignal={expandSignal}
@@ -286,10 +285,10 @@ export default function SimpleRelayPanel({
       {editableQuestionnaireRelays ? (
         <div className='simple-relay-group'>
           <div className='simple-relay-settings-head'>
-            <h3 className='simple-relay-heading'>Relays</h3>
+            <h3 className='simple-relay-heading'>{t("relaysLabel")}</h3>
             <UiSwitch
               className={`simple-relay-default-toggle${useDefaultQuestionnaireRelays ? " is-on" : ""}`}
-              label='Use default'
+              label={t("relayDefault")}
               isSelected={useDefaultQuestionnaireRelays}
               onChange={(useDefaults) => {
                   setUseDefaultQuestionnaireRelays(useDefaults);
@@ -317,11 +316,11 @@ export default function SimpleRelayPanel({
               onPress={addQuestionnaireRelay}
               isDisabled={useDefaultQuestionnaireRelays || normalizeQuestionnaireRelays(questionnaireRelayDraft).length === 0}
             >
-              Add relay
+              {t("relayAdd")}
             </UiButton>
           </div>
           <RelayProbeList
-            title={useDefaultQuestionnaireRelays ? 'Default questionnaire relays' : 'Custom questionnaire relays'}
+            title={useDefaultQuestionnaireRelays ? t("relayDefaults") : t("relayCustom")}
             relays={displayedQuestionnaireRelays}
             probesByRelay={probesByRelay}
             renderRelayAction={useDefaultQuestionnaireRelays
@@ -332,28 +331,28 @@ export default function SimpleRelayPanel({
                   className='simple-voter-secondary simple-relay-remove-button'
                   onPress={() => removeQuestionnaireRelay(relay)}
                 >
-                  Remove
+                  {t("remove")}
                 </UiButton>
               )}
           />
         </div>
       ) : null}
       <div className='simple-relay-group' aria-label='Relay connection diagnostics'>
-        <h3 className='simple-relay-heading'>Connection diagnostics</h3>
+        <h3 className='simple-relay-heading'>{t("relayDiagnostics")}</h3>
         <p className='simple-voter-note'>
-          Open sockets: {relayManagerSnapshot.activeOpenWebSockets}; connecting: {relayManagerSnapshot.activeConnectingWebSockets}.
+          {t("relaySockets")} {relayManagerSnapshot.activeOpenWebSockets}; {t("relayConnecting")} {relayManagerSnapshot.activeConnectingWebSockets}.
         </p>
         {relayManagerSnapshot.relays.length > 0 ? (
           <div className='simple-voter-table-wrap'>
             <table className='simple-voter-table'>
               <thead>
                 <tr>
-                  <th scope='col'>Relay</th>
-                  <th scope='col'>Active</th>
-                  <th scope='col'>Attempts</th>
+                  <th scope='col'>{t("relay")}</th>
+                  <th scope='col'>{t("Active")}</th>
+                  <th scope='col'>{t("attempts")}</th>
                   <th scope='col'>OK</th>
-                  <th scope='col'>Failed</th>
-                  <th scope='col'>Skipped</th>
+                  <th scope='col'>{t("failed")}</th>
+                  <th scope='col'>{t("skipped")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -371,12 +370,12 @@ export default function SimpleRelayPanel({
             </table>
           </div>
         ) : (
-          <p className='simple-voter-note'>No relay connections have been attempted in this tab yet.</p>
+          <p className='simple-voter-note'>{t("relayNone")}</p>
         )}
       </div>
-      <RelayProbeList title='Public relays' relays={publicRelays} probesByRelay={probesByRelay} />
-      <RelayProbeList title='DM relays' relays={dmRelays} probesByRelay={probesByRelay} />
-      <RelayProbeList title='Mailbox relays' relays={mailboxRelays} probesByRelay={probesByRelay} />
+      <RelayProbeList title={t("relayPublic")} relays={publicRelays} probesByRelay={probesByRelay} />
+      <RelayProbeList title={t("relayDM")} relays={dmRelays} probesByRelay={probesByRelay} />
+      <RelayProbeList title={t("relayMailbox")} relays={mailboxRelays} probesByRelay={probesByRelay} />
     </SimpleCollapsibleSection>
   );
 }

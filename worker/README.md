@@ -54,7 +54,13 @@ The archive extracts a platform-specific executable with the same stem as the as
 
 - Linux x64: `./auditable-voting-worker-linux-x64`
 
-The organiser Audit proxy page shows one quick start command. It downloads the correct binary, fills in the current coordinator `npub`, effective public/delegation relay list, private-DM relay list, and generated audit proxy `nsec`, defaults helper-side logging to scoped proxy debug logs, sets `WORKER_POLL_SECONDS=5` for responsive ballot issuance, keeps public-only/rate-limited relays out of `WORKER_DM_RELAYS`, and keeps dependency relay-frame logs at `info` so encrypted NIP-17 payloads are not printed. The organiser page confirms configuration automatically when the proxy heartbeat appears, with a manual **Confirm configuration** fallback.
+After Go Live, open **Guardian → Copy quick start**. Run the command on a trusted machine. It includes the private key. Leave the terminal running. Keep the tab open until **Configuration sent** or **Active**. Add voters. An idle Guardian reports **Active** once it has work for this round. Use **Confirm configuration** to retry.
+
+Quick start selects the binary and sets the organiser, Guardian, public and DM relays. It sets `WORKER_POLL_SECONDS=5` and `WORKER_HEARTBEAT_SECONDS=10`. The organiser listens for signed status messages over WebSockets. **Guardian online** alone does not confirm the round.
+
+For paper codes, use Guardian 0.1.53 or later. Version 0.1.52 ignores paper admissions. In Bash, set `export AUDITABLE_VOTING_WORKER_BINARY=/absolute/path/to/auditable-voting-worker` before Quick start to use a trusted local build instead of the cached or latest release. Use a private terminal with history disabled.
+
+Guardian 0.1.53 sends a status update as soon as the first work is saved. Regular heartbeats cover missed updates.
 
 ## Current responsibilities
 

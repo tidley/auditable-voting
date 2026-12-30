@@ -1,6 +1,7 @@
 import {
   createContext,
   useCallback,
+  useEffect,
   useContext,
   useMemo,
   useState,
@@ -39,6 +40,8 @@ export function LanguageProvider({
   const [locale, setLocaleState] = useState<SupportedLocale>(
     () => initialLocale ?? detectLocale(),
   );
+
+  useEffect(() => { document.documentElement.lang = locale; }, [locale]);
 
   const setLocale = useCallback((newLocale: SupportedLocale) => {
     setLocaleState(newLocale);

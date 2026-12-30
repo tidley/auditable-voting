@@ -1,7 +1,9 @@
+import { useLocaleSafe, useTSafe } from "../i18n/LanguageContext";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { QuestionnaireDefinition } from "../questionnaireProtocol";
 import type { QuestionnaireOptionACoordinatorRuntime } from "../questionnaireOptionARuntime";
 import {
+  batchDefaultExpiry,
   createPaperBallotAdmissionSheet,
   formatPaperBallotCode,
   paperBallotExpiryToIsoUtc,
@@ -89,11 +91,7 @@ async function probeSenderHealth(endpoints: ReturnType<typeof emailSenderEndpoin
   return { service: health.service, transports, maxRecipients: health.maxRecipients };
 }
 
-export function batchDefaultExpiry(now = new Date()): string {
-  const expiry = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${expiry.getFullYear()}-${pad(expiry.getMonth() + 1)}-${pad(expiry.getDate())}T${pad(expiry.getHours())}:${pad(expiry.getMinutes())}`;
-}
+export { batchDefaultExpiry } from '../paperBallotAdmission';
 
 function csvHeader(csv: string): string[] {
   const first = csv.split(/\r?\n/).find((line) => line.trim());
@@ -115,6 +113,7 @@ export function emailVoterUrl(voterUrl: string): string {
     const url = new URL(voterUrl);
     url.searchParams.delete("request_ballot");
     url.searchParams.delete("auto_request");
+    url.searchParams.set("admission", "code");
     return url.toString().replace(/\?$/, "");
   } catch {
     return voterUrl;
@@ -122,6 +121,8 @@ export function emailVoterUrl(voterUrl: string): string {
 }
 
 export default function DeliveryPanel(props: DeliveryPanelProps) {
+  const t = useTSafe();
+  const { locale } = useLocaleSafe();
   const hostedOrigin = typeof window !== "undefined"
     && !["localhost", "127.0.0.1", "::1", "[::1]"].includes(window.location.hostname);
   const [rows, setRows] = useState<DraftResident[]>([]);
@@ -303,7 +304,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       }
       const canonicalRows = validation.populated.map((row, index) => draftFromResident(validation.residents[index], row.id));
       setRows(canonicalRows);
-      sheet.forEach((entry) => props.runtime?.addPaperBallotAdmission(entry.admission));
+      props.runtime.addPaperBallotAdmissions(sheet.map((entry) => entry.admission));
       props.onAdmissionsChanged?.();
       setIssued(sheet.map((admission, index) => ({ admission, resident: validation.residents[index] })));
       setCsvErrors([]);
@@ -364,7 +365,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   async function sendEmails() {
     if (sending) return;
     if (issuerReadiness.level === "red") {
-      setStatus(`Cannot send email: ${issuerReadiness.title}. ${issuerReadiness.detail}`);
+      setStatus(`${t("issuerBlocked")} ${issuerReadiness.title}. ${issuerReadiness.detail}`);
       return;
     }
     if (!voterLinkReady) {
@@ -378,7 +379,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
     }
     const endpoints = emailSenderEndpoints(relayUrl);
     setSending(true);
-    setStatus(endpoints.remote ? "Checking the remote email relay…" : "Checking the local email sender…");
+    setStatus(endpoints.remote ? t("checkRemote") : "Checking the local email sender…");
     try {
       // The mount-time check can be minutes stale: the companion may have
       // restarted (or the dev proxy may have lost its socket) since then.
@@ -512,7 +513,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   const effectiveVoterUrl = deliveryBundle?.voteUrl || props.voterUrl;
   const voterLinkLoopback = isLoopbackVoterUrl(effectiveVoterUrl);
   const voterLinkReady = !voterLinkLoopback || sameMachineTest;
-  const issuerReadiness = deriveIssuerReadiness(props.issuerStatus);
+  const issuerReadiness = deriveIssuerReadiness(props.issuerStatus, Date.now(), locale);
   const canSend = issuerReadiness.level !== "red"
     && voterLinkReady
     && senderCheck === "available"
@@ -520,16 +521,16 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
     && !(relayEndpoints.remote && !props.signer);
 
   return <section className="simple-voter-section simple-delivery-panel" aria-label="Resident email admission">
-    <p className="simple-voter-note">Generate printed or email admission codes from the coordinator's computer.</p>
+    <p className="simple-voter-note">{t("importCodes")}</p>
     <details className="simple-organiser-disclosure">
-      <summary>Storage and privacy</summary>
-      <p className="simple-voter-note">Contact details and codes stay in this browser until export and never enter public voting events. Reload discards plaintext codes but not issued admissions. Exported files are sensitive; delete them after use.</p>
+      <summary>{t("storagePrivacy")}</summary>
+      <p className="simple-voter-note">{t("privateExport")}</p>
     </details>
 
     <details className="simple-organiser-disclosure">
-      <summary>Remote email relay (optional)</summary>
+      <summary>{t("remoteRelay")}</summary>
       <label className="simple-voter-field">
-        <span>Relay URL</span>
+        <span>{t("relayUrl")}</span>
         <input
           className="simple-voter-input"
           aria-label="Remote email relay URL"
@@ -540,25 +541,25 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
           spellCheck={false}
         />
       </label>
-      <p className="simple-voter-note">Leave empty to use the local companion. A remote relay sees recipient addresses and admission codes; use only a relay you trust.</p>
+      <p className="simple-voter-note">{t("trustedRelay")}</p>
     </details>
 
     <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label="Resident table actions">
-      <button type="button" className="simple-voter-secondary" disabled={Boolean(issued.length) || hasBundle} onClick={applyDefaults}>Set defaults</button>
-      <button type="button" className="simple-voter-secondary" onClick={() => importRef.current?.click()}>Import</button>
-      <button type="button" className="simple-voter-secondary" disabled={!(hasRows || hasBundle)} onClick={exportCsv}>Export</button>
-      <button type="button" className="simple-voter-secondary" disabled={Boolean(issued.length) || hasBundle} onClick={addRow}>Add row</button>
+      <button type="button" className="simple-voter-secondary" disabled={Boolean(issued.length) || hasBundle} onClick={applyDefaults}>{t("setDefaults")}</button>
+      <button type="button" className="simple-voter-secondary" onClick={() => importRef.current?.click()}>{t("importList")}</button>
+      <button type="button" className="simple-voter-secondary" disabled={!(hasRows || hasBundle)} onClick={exportCsv}>{t("exportList")}</button>
+      <button type="button" className="simple-voter-secondary" disabled={Boolean(issued.length) || hasBundle} onClick={addRow}>{t("addRow")}</button>
       <input ref={importRef} type="file" accept=".csv,text/csv" hidden aria-label="Import resident, delivery results, or exported delivery bundle CSV" onChange={(event) => void handleImport(event)} />
     </div>
 
     {hasBundle ? <div className="simple-voter-note" role="status" aria-label="Loaded delivery bundle">
-      Loaded <strong>{deliveryBundle?.count}</strong> recipient{deliveryBundle?.count === 1 ? "" : "s"} from <code>{deliveryBundle?.fileName}</code>. The codes were already generated and registered; sending will not create replacement codes. Export the bundle again before reloading.
+      Loaded <strong>{deliveryBundle?.count}</strong> recipient{deliveryBundle?.count === 1 ? "" : "s"} from <code>{deliveryBundle?.fileName}</code>. Sending reuses these codes. Export before reloading.
     </div> : null}
 
     {rows.length ? <div className="simple-resident-table-wrap">
       <table className="simple-resident-table" aria-label="Residents">
       <thead><tr>
-        <th scope="col">Number</th><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Code</th><th scope="col">Delivery</th><th scope="col"><span aria-hidden="true">Remove</span></th>
+        <th scope="col">{t("number")}</th><th scope="col">{t("name")}</th><th scope="col">{t("email")}</th><th scope="col">{t("phone")}</th><th scope="col">{t("code")}</th><th scope="col">{t("delivery")}</th><th scope="col"><span aria-hidden="true">{t("remove")}</span></th>
       </tr></thead>
       <tbody>{rows.map((resident) => {
         const master = resident.mastersListNumber.trim();
@@ -574,19 +575,19 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
           <td><input type="tel" className="simple-voter-input" aria-label={`Phone for row ${resident.id}`} value={resident.phone} disabled={Boolean(issued.length)} onChange={(event) => updateRow(resident.id, "phone", event.target.value)} /></td>
           <td>{entry ? <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label={`Code for resident ${master}`}>
             <code>{isRevealed ? formatPaperBallotCode(entry.admission.code) : "•••••-•••••"}</code>
-            <button type="button" className="simple-voter-secondary" aria-label={`${isRevealed ? "Hide" : "Reveal"} code for resident ${master}`} onClick={() => toggleReveal(entry.resident.mastersListNumber)}>{isRevealed ? "Hide" : "Reveal"}</button>
-            {isRevealed ? <button type="button" className="simple-voter-secondary" aria-label={`${copied ? "Copied" : "Copy"} code for resident ${master}`} onClick={() => void (async () => {
+            <button type="button" className="simple-voter-secondary" aria-label={`${isRevealed ? t("hide") : t("guardianReveal")} code for resident ${master}`} onClick={() => toggleReveal(entry.resident.mastersListNumber)}>{isRevealed ? t("hide") : t("guardianReveal")}</button>
+            {isRevealed ? <button type="button" className="simple-voter-secondary" aria-label={`${copied ? t("actionCopied") : t("actionCopy")} code for resident ${master}`} onClick={() => void (async () => {
               const copiedToClipboard = await tryWriteClipboard(formatPaperBallotCode(entry.admission.code));
               if (copiedToClipboard) showCopied(copyKey);
               else setStatus("Clipboard access was unavailable. Keep the code revealed and copy it manually.");
-            })()}>{copied ? "Copied" : "Copy"}</button> : null}
-          </div> : <span className="simple-voter-note">Not generated</span>}</td>
-          <td>{deliveryRow ? <span title={deliveryRow.detail}>{deliveryRow.ok ? "Sent" : deliveryRow.detail.startsWith("not attempted") ? `Not sent: ${deliveryRow.detail.slice("not attempted: ".length)}` : `Failed: ${deliveryRow.detail}`}</span> : <span>Not sent</span>}</td>
-          <td><button type="button" className="simple-voter-secondary" aria-label={`Remove resident row ${resident.id}`} disabled={Boolean(issued.length)} onClick={() => removeRow(resident.id)}>Remove</button></td>
+            })()}>{copied ? t("actionCopied") : t("actionCopy")}</button> : null}
+          </div> : <span className="simple-voter-note">{t("notGenerated")}</span>}</td>
+          <td>{deliveryRow ? <span title={deliveryRow.detail}>{deliveryRow.ok ? t("sent") : deliveryRow.detail.startsWith("not attempted") ? `Not sent: ${deliveryRow.detail.slice("not attempted: ".length)}` : `Failed: ${deliveryRow.detail}`}</span> : <span>{t("notSent")}</span>}</td>
+          <td><button type="button" className="simple-voter-secondary" aria-label={`Remove resident row ${resident.id}`} disabled={Boolean(issued.length)} onClick={() => removeRow(resident.id)}>{t("remove")}</button></td>
         </tr>;
       })}</tbody>
       </table>
-    </div> : !hasBundle ? <p className="simple-voter-note">No residents yet. Import a CSV or add a row.</p> : null}
+    </div> : !hasBundle ? <p className="simple-voter-note">{t("noResidents")}</p> : null}
 
     {csvErrors.length ? <div className="simple-voter-note" role="alert" aria-label="Resident CSV errors">
       <ul>{csvErrors.map((error) => <li key={error}>{error}</li>)}</ul>
@@ -594,12 +595,12 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
 
     {issued.length || hasBundle ? <div className="simple-voter-note" role='status' aria-label='Delivery readiness'>
       <p>
-        <strong>Voter link:</strong>{" "}
+        <strong>{t("voterLinkLabel")}</strong>{" "}
         {voterLinkLoopback
-          ? <>Loopback only. <label><input type="checkbox" checked={sameMachineTest} onChange={(event) => setSameMachineTest(event.target.checked)} /> This is a same-machine test</label></>
-          : effectiveVoterUrl ? `Public: ${effectiveVoterUrl}` : "Missing voter URL."}
+          ? <>{t("loopbackOnly")} <label><input type="checkbox" checked={sameMachineTest} onChange={(event) => setSameMachineTest(event.target.checked)} /> {t("sameMachine")}</label></>
+          : effectiveVoterUrl ? `${t("publicLink")} ${effectiveVoterUrl}` : t("missingLink")}
       </p>
-      <p><strong>Ballot issuer:</strong> {issuerReadiness.title}. {issuerReadiness.detail}</p>
+      <p><strong>{t("issuerLabel")}</strong> {issuerReadiness.title}. {issuerReadiness.detail}</p>
       {issuerReadiness.level === "red" && props.onSwitchToBrowserOnly ? (
         <p>
           <button
@@ -607,26 +608,26 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
             className="simple-voter-secondary"
             onClick={props.onSwitchToBrowserOnly}
           >
-            Switch to Browser only
+            {t("switchBrowser")}
           </button>
         </p>
       ) : null}
-      <p><strong>Email transport:</strong> {senderCheck === "available" ? "Ready." : senderCheck === "checking" ? "Checking…" : "Not connected."}</p>
-      {!canSend ? <p><strong>Send emails is disabled until the red items above are resolved.</strong></p> : null}
+      <p><strong>{t("emailTransport")}</strong> {senderCheck === "available" ? t("readyToSend") : senderCheck === "checking" ? t("checking") : t("notConnected")}</p>
+      {!canSend ? <p><strong>{t("redItems")}</strong></p> : null}
     </div> : null}
 
     {issued.length || hasBundle ? <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label="Local email sender">
-      {senderCheck === "checking" ? <p className="simple-voter-note">{relayEndpoints.remote ? "Checking the remote email relay…" : "Checking local email sender…"}</p> : null}
+      {senderCheck === "checking" ? <p className="simple-voter-note">{relayEndpoints.remote ? t("checkRemote") : t("checkLocal")}</p> : null}
       {senderCheck === "unavailable" ? <p className="simple-voter-note">
         {relayEndpoints.remote
-          ? <>The remote relay at <code>{relayEndpoints.base}</code> is not reachable. Check the URL, CORS and relay status.</>
+          ? <>{t("relay")} <code>{relayEndpoints.base}</code> {t("relayDown")}</>
           : hostedOrigin
-            ? <>This hosted page cannot reach your local email companion. Export the bundle, open the local coordinator URL, then import the bundle here to send. Or send the exported CSV with <code>scripts/otp-send-email.mjs</code>.</>
-            : <>Local sender not connected. Run <code>npm --prefix web run email:dev</code> and use its local URL to send directly. Export remains available.</>}
+            ? <>{t("senderExport")} <code>scripts/otp-send-email.mjs</code>.</>
+            : <>{t("senderOffline")} <code>npm --prefix web run email:dev</code> {t("senderLocal")}</>}
       </p> : null}
-      {senderCheck === "available" && relayEndpoints.remote ? <p className="simple-voter-note">Sending through <code>{relayEndpoints.base}</code>. The relay will see recipient addresses and admission codes.</p> : null}
+      {senderCheck === "available" && relayEndpoints.remote ? <p className="simple-voter-note">{t("sendingThrough")} <code>{relayEndpoints.base}</code>. {t("relaySees")}</p> : null}
       {senderCheck === "available" && senderHealth?.transports.length ? <>
-        <label htmlFor="email-sender-transport">Email sender</label>
+        <label htmlFor="email-sender-transport">{t("emailSender")}</label>
         <select
           id="email-sender-transport"
           className="simple-voter-input simple-delivery-transport"
@@ -635,21 +636,21 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
           disabled={sending || relayEndpoints.remote}
           onChange={(event) => setTransport(event.target.value as SenderTransport)}
         >
-          {senderHealth.transports.includes("smtp") ? <option value="smtp">SMTP mailbox</option> : null}
+          {senderHealth.transports.includes("smtp") ? <option value="smtp">{t("smtp")}</option> : null}
           {!relayEndpoints.remote && senderHealth.transports.includes("cashu") ? <option value="cashu">cashu.email</option> : null}
         </select>
         <button type="button" className="simple-voter-secondary" disabled={!canSend} onClick={() => void sendEmails()}>
-          {sending ? "Sending…" : "Send emails"}
+          {sending ? t("sendingMail") : t("sendMail")}
         </button>
       </> : null}
-      {senderCheck === "available" && !senderHealth?.transports.length ? <p className="simple-voter-note">The email sender is running but has no SMTP or cashu.email credentials configured.</p> : null}
+      {senderCheck === "available" && !senderHealth?.transports.length ? <p className="simple-voter-note">{t("senderCredentials")}</p> : null}
     </div> : null}
 
     {!hasBundle ? <>
-      <UiDateTimeField label="Code expiry" value={expiresAt} onChange={setExpiresAt} isDisabled={Boolean(issued.length)} />
-      <p className="simple-voter-note">Local time; included in UTC in each email.</p>
+      <UiDateTimeField label={t("paperExpiry")} value={expiresAt} onChange={setExpiresAt} isDisabled={Boolean(issued.length)} />
+      <p className="simple-voter-note">{t("localEmailTime")}</p>
       <div className="simple-voter-action-row simple-voter-action-row-inline">
-        {!issued.length ? <button type="button" className="simple-voter-secondary" disabled={!expiresAt || !hasRows} onClick={() => void generate()}>Generate admission codes</button> : null}
+        {!issued.length ? <button type="button" className="simple-voter-secondary" disabled={!expiresAt || !hasRows} onClick={() => void generate()}>{t("generateCodes")}</button> : null}
       </div>
     </> : null}
     {status ? <p className="simple-voter-note" role="status">{status}</p> : null}

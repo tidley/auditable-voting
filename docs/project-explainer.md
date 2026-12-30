@@ -6,6 +6,22 @@ Start with the canonical [voting workflow and role tutorials](./voting-workflow.
 
 This is the short, public-facing explanation. For the protocol and implementation detail, see [`docs/technical-protocol-note.md`](./technical-protocol-note.md). For the questionnaire-specific protocol reference, see [`docs/questionnaire-blind-token-protocol.md`](./questionnaire-blind-token-protocol.md). The broader [voting protocol specification](./voting-protocol-specification.md) defines the trust boundaries and the shipped configurable general-invite proof-of-work control, including audit-proxy support in worker 0.1.44 or later.
 
+## Live results
+
+Open **Results** or the public audit link. Both listen for this round over WebSockets. No manual refresh is needed.
+
+```mermaid
+flowchart LR
+  R[Public relay] -->|Live events| V[Deduplicate and verify]
+  R -->|Catch up on open, return or periodic recovery| V
+  V -->|Batch| O[Organiser results]
+  V -->|Batch| A[Public audit]
+```
+
+**Large rounds:** Stagger entry. Export codes before reloading. Keep an encrypted **Backup**. A large register may not fit in one recovery DM. [Test results](live-results-check.md).
+
+Each browser checks ballots independently. Live counts can change. Only a published summary is an official snapshot. A private worker's queued votes appear after release.
+
 ## What this system is trying to do
 
 This system separates two things that are usually hard to combine:
@@ -21,9 +37,11 @@ Observers can independently recompute the result from public data.
 
 The organiser follows **Prepare → Guardian → Voters → Results**. Guardian is the setup name for the delegated audit-proxy worker; proxy voting is unchanged. Back/Next buttons only navigate; publishing and invitations remain explicit actions. Title, description and questions stay visible. A non-blank description is required to go live. Questionnaire ID is inside **Questionnaire settings**. Settings, Guardian diagnostics and invitation methods expand on demand. Voter management and results are separate views. Paper-ballot forms keep the save/print and duplicate-batch warnings visible.
 
+After Go Live, select Copy quick start. Run the command on a trusted computer. It contains a private key. Leave Guardian running and keep the tab open for automatic setup. Blue means Configuration sent: add voters. Green means Active for this round. Open Guardian account to copy the key without revealing it. For paper codes, use Guardian 0.1.53 or later, or select Browser only.
+
 1. An organiser admits a voter or confirms that a voter is eligible.
 2. The voter requests fresh blind ballot credentials for this questionnaire. Current questionnaires use one internal response group, or two credentials for that group when the voter is marked as a proxy voter; large bundles can be compressed before encryption, while small bundles stay plain JSON.
-3. For paper ballots, the organiser prints a ten-digit numeric admission code (legacy alphanumeric codes remain accepted), master-list number, UTC expiry and instructions for each conditional question. No voter private key is printed. The voter selects this route and enters the admission code to request, not yet receive, a blind credential. Only older alphanumeric codes also ask for the master-list number. The issuer stores and receives only the combined election/number/code admission hash, expiry and redemption state. There is no separate master-list hash or persistent roster-to-admission mapping. Duplicate numbers are detected only in the open print batch. After reload, regenerating codes cannot automatically revoke the old ones; both may admit separate requests until redeemed, expired or explicitly revoked by admission key. Do not generate another batch for the same roster. The browser discards legacy records with separate roster identifiers and strips unknown admission metadata on load/save and recovery. The worker strips legacy identifiers and unknown fields; a record without a combined admission hash cannot authorise a request. The anonymous ballot contains neither paper value.
+3. For paper access, open **Voters → Paper ballots**. Print a private sheet for each voter. The QR opens the public questionnaire. If missing, share the link separately. Enter the ten digits, select **Use admission code** and wait for the credential. Only older codes with letters need a master-list number. Submit online and check the receipt. Marks on paper do not count. No voter private key is printed. The issuer keeps an election/code hash and lifecycle metadata, not the roster. Older hashes include the master-list number. Neither paper value enters the anonymous vote. Duplicate checks cover only this batch. Never regenerate the roster: old codes still work until used, expired or revoked.
    Paper code and number entry is on the normal Vote page and remains available for correction while an ordinary or paper request is pending. Corrections preserve the request ID and recovery secrets. Only at redemption, the registry adds the bound voter npub as lifecycle metadata; it then admits that voter's applicable credential bundle, never another identity. Paper grants are Main-only unless the organiser explicitly assigns the voter a group. Both issuers enforce that scope before consumption. For paper-only and mixed rounds, the worker scans configured public submissions without a positive expected count and disables count-based close/summary publication while non-revoked paper admissions remain configured, even after admission expiry. The organiser controls closure, avoiding premature completion or double-counting redeemed voters already in the whitelist.
 4. The organiser or audit proxy signs the bundle without seeing the final token commitments and returns multi-credential blind signatures plus the public definition hash or event id in one private DM where possible.
 5. The voter submits the questionnaire response anonymously; all questions share one proof, like one multi-part question.

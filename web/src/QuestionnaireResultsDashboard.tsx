@@ -1,3 +1,4 @@
+import { useTSafe } from "./i18n/LanguageContext";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import {
@@ -218,6 +219,7 @@ export default function QuestionnaireResultsDashboard({
   emptyResponsesText = "No submitted responses found for this round yet.",
   emptyResponseSelectionText = "Choose a questionnaire round to inspect responses.",
 }: QuestionnaireResultsDashboardProps) {
+  const t = useTSafe();
   const [voterSearchQuery, setVoterSearchQuery] = useState("");
   const [resultSearchQuery, setResultSearchQuery] = useState("");
   const [showInvalidVotes, setShowInvalidVotes] = useState(false);
@@ -409,29 +411,22 @@ export default function QuestionnaireResultsDashboard({
   const displayValidityPercentLabel = displayTotalCount > 0
     ? `${Math.round(displayValidityPercentNumber)}%`
     : "0%";
-  const publishedProgressLabel = `${displayValidCount}/${displayTotalCount || 0} accepted (${displayValidityPercentLabel})`;
+  const publishedProgressLabel = `${displayValidCount}/${displayTotalCount || 0} ${t("acceptedShort")} (${displayValidityPercentLabel})`;
   const loadedTotalPercent = displayTotalCount > 0
     ? Math.round((loadedTotalCount / displayTotalCount) * 100)
     : loadedTotalCount > 0 ? 100 : 0;
   const loadedAcceptedPercent = loadedTotalCount > 0
     ? Math.round((loadedAcceptedCount / loadedTotalCount) * 100)
     : 0;
-  const loadedProgressLabel = `${loadedAcceptedCount}/${loadedTotalCount || 0} accepted (${loadedAcceptedPercent}%)`;
-  const loadedTotalLabel = `Loaded: ${loadedTotalCount} (${loadedTotalPercent}%)`;
-  const loadedAcceptedLabel = `Accepted: ${loadedAcceptedCount} (${loadedAcceptedPercent}%)`;
-  const loadedResponsesLabel = `${loadedTotalLabel} · ${loadedAcceptedLabel}${loadedRejectedCount > 0 ? ` · Invalid: ${loadedRejectedCount}` : ""}`;
-  const visibleAcceptedCount = publishedTotalsAvailable
-    ? displayValidCount + pendingLiveAcceptedCount
-    : loadedAcceptedCount + provisionalPendingResponseCount;
+  const loadedProgressLabel = `${loadedAcceptedCount}/${loadedTotalCount || 0} ${t("acceptedShort")} (${loadedAcceptedPercent}%)`;
+  const loadedTotalLabel = `${t("loaded")}: ${loadedTotalCount} (${loadedTotalPercent}%)`;
+  const loadedAcceptedLabel = `${t("accepted")}: ${loadedAcceptedCount} (${loadedAcceptedPercent}%)`;
+  const loadedResponsesLabel = `${loadedTotalLabel} · ${loadedAcceptedLabel}${loadedRejectedCount > 0 ? ` · ${t("invalid")}: ${loadedRejectedCount}` : ""}`;
   const visibleTotalCount = publishedTotalsAvailable
     ? displayTotalCount + pendingLiveTotalCount
     : loadedTotalCount + provisionalPendingResponseCount;
-  const visibleAcceptedPercent = visibleTotalCount > 0
-    ? Math.round((visibleAcceptedCount / visibleTotalCount) * 100)
-    : 0;
-  const submittedAcceptedCount = Math.max(0, visibleAcceptedCount - pendingLiveAcceptedCount);
   const visibleProgressLabel = pendingLiveTotalCount > 0
-    ? `${visibleAcceptedCount}/${visibleTotalCount || 0} accepted (${visibleAcceptedPercent}%) · ${submittedAcceptedCount} published · ${pendingLiveAcceptedCount} live`
+    ? `${publishedTotalsAvailable ? publishedProgressLabel : loadedProgressLabel} · ${pendingLiveAcceptedCount} ${t("pendingShort")}`
     : publishedTotalsAvailable
       ? publishedProgressLabel
       : loadedProgressLabel;
@@ -452,7 +447,7 @@ export default function QuestionnaireResultsDashboard({
             <li key={`${entry.event.id}:${answer.questionId}`}>
               <span className='simple-auditor-answer-prompt'>{prompt}</span>
               <div className='simple-auditor-answer-values'>
-                <span className='simple-auditor-answer-chip'>{answer.value ? "Yes" : "No"}</span>
+                <span className='simple-auditor-answer-chip'>{answer.value ? t("answerYes") : t("answerNo")}</span>
                 {answerWasDecrypted ? <DecryptedAnswerBadge /> : null}
               </div>
             </li>
@@ -471,7 +466,7 @@ export default function QuestionnaireResultsDashboard({
                 {selectedLabels.length > 0 ? selectedLabels.map((label) => (
                   <span key={label} className='simple-auditor-answer-chip'>{label}</span>
                 )) : (
-                  <span className='simple-auditor-answer-chip'>No option selected</span>
+                  <span className='simple-auditor-answer-chip'>{t("noOption")}</span>
                 )}
                 {answerWasDecrypted ? <DecryptedAnswerBadge /> : null}
               </div>
@@ -491,7 +486,7 @@ export default function QuestionnaireResultsDashboard({
                 {rankedLabels.length > 0 ? rankedLabels.map((label, labelIndex) => (
                   <span key={`${label}:${labelIndex}`} className='simple-auditor-answer-chip'>{labelIndex + 1}. {label}</span>
                 )) : (
-                  <span className='simple-auditor-answer-chip'>No ranked choices selected</span>
+                  <span className='simple-auditor-answer-chip'>{t("noRanked")}</span>
                 )}
                 {answerWasDecrypted ? <DecryptedAnswerBadge /> : null}
               </div>
@@ -515,14 +510,14 @@ export default function QuestionnaireResultsDashboard({
     Array.isArray(entry.response.answers) && entry.response.answers.length > 0 ? (
       <details className='simple-auditor-response-disclosure'>
         <summary>
-          <span>Responses ({entry.response.answers.length})</span>
+          <span>{t("responses")} ({entry.response.answers.length})</span>
         </summary>
         <div className='simple-auditor-response-set'>
           {renderAnswerList(entry)}
         </div>
       </details>
     ) : (
-      <p className='simple-voter-note'>Answer payload is encrypted or unavailable in public events.</p>
+      <p className='simple-voter-note'>{t("encrypted")}</p>
     )
   );
 
@@ -592,11 +587,11 @@ export default function QuestionnaireResultsDashboard({
         return (
           <>
             <span className={`simple-auditor-status-chip${entry.accepted ? " simple-auditor-status-chip-accepted" : " simple-auditor-status-chip-invalid"}`}>
-              {entry.accepted ? "Accepted" : "Invalid"}
+              {entry.accepted ? t("accepted") : t("invalid")}
             </span>
             {!entry.accepted ? (
               <p className='simple-auditor-invalid-reason'>
-                Invalid reason: {formatInvalidReason(entry.rejectionReason)}
+                {t("invalidReason")} {formatInvalidReason(entry.rejectionReason)}
               </p>
             ) : null}
           </>
@@ -661,7 +656,7 @@ export default function QuestionnaireResultsDashboard({
                       className='simple-auditor-text-button'
                       onPress={() => setFreeTextViewerQuestionId(summary.questionId)}
                     >
-                      View answers
+                      {t("viewAnswers")}
                     </UiButton>
                   </div>
                 )}
@@ -675,15 +670,15 @@ export default function QuestionnaireResultsDashboard({
       ) : null}
     </>
   ) : effectiveQuestionSummaries.length > 0 && resultSearchQuery.trim() ? (
-    <p className='simple-voter-empty'>No result cards match this filter.</p>
+    <p className='simple-voter-empty'>{t("emptyFilter")}</p>
   ) : (
     <p className='simple-voter-empty'>{emptyQuestionSummaryText}</p>
   );
   const resultSummary = (
     <div className='simple-session-results-summary' aria-label='Questionnaire result summary'>
-      <span><Users aria-hidden='true' /><strong>{loadedTotalCount}</strong><small>Responses</small></span>
-      <span><CircleCheck aria-hidden='true' /><strong>{loadedAcceptedCount}</strong><small>Published votes</small></span>
-      <span><Activity aria-hidden='true' /><strong>{pendingLiveAcceptedCount}</strong><small>Live votes</small></span>
+      <span><Users aria-hidden='true' /><strong>{loadedTotalCount}</strong><small>{t("responses")}</small></span>
+      <span><CircleCheck aria-hidden='true' /><strong>{loadedAcceptedCount}</strong><small>{t("acceptedVotes")}</small></span>
+      <span><Activity aria-hidden='true' /><strong>{pendingLiveAcceptedCount}</strong><small>{t("provisional")}</small></span>
     </div>
   );
   const submittedVotesContent = questionnaire ? (
@@ -692,19 +687,19 @@ export default function QuestionnaireResultsDashboard({
         <div className={`simple-auditor-submitted-toolbar${isSessionVariant ? " simple-session-submitted-toolbar" : ""}`}>
           {!isSessionVariant ? (
             <div className='simple-auditor-submitted-stat'>
-              <p className='simple-auditor-summary-label'>Loaded Responses</p>
+              <p className='simple-auditor-summary-label'>{t("loadedResponses")}</p>
               <p className='simple-auditor-score'>{responseDetails.length}</p>
             </div>
           ) : null}
           <div className='simple-auditor-submitted-filter'>
             <UiTextField
-              label='Filter submitted votes'
+              label={t("filterVotes")}
               fieldClassName='simple-auditor-submitted-search-field'
               inputProps={{
                 id: "simple-auditor-submitted-search",
                 value: voterSearchQuery,
                 onChange: (event) => setVoterSearchQuery(event.target.value),
-                placeholder: "Search by Submission ID, identity words, full identity, or token...",
+                placeholder: t("searchID"),
               }}
             />
             {hasInvalidResponses ? (
@@ -725,9 +720,9 @@ export default function QuestionnaireResultsDashboard({
         {filteredResponseDetails.length > 0 ? (
           <div className='simple-auditor-submitted-pager' aria-label='Submitted vote page controls'>
             <p>
-              Showing {visibleResponseStart}-{visibleResponseEnd} of {filteredResponseDetails.length}
+              {t("showPage")} {visibleResponseStart}-{visibleResponseEnd} {t("pageOf")} {filteredResponseDetails.length}
               {" "}
-              <span>Sorted by short ID</span>
+              <span>{t("sortedById")}</span>
             </p>
             {shouldShowSubmittedPager ? (
               <div className='simple-auditor-submitted-pager-actions'>
@@ -738,7 +733,7 @@ export default function QuestionnaireResultsDashboard({
                   isDisabled={clampedSubmittedPageIndex <= 0}
                   aria-label='Previous submitted votes'
                 >
-                  Previous
+                  {t("actionPrevious")}
                 </UiButton>
                 <UiButton
                   icon='chevronRight'
@@ -748,7 +743,7 @@ export default function QuestionnaireResultsDashboard({
                   isDisabled={clampedSubmittedPageIndex >= submittedPageCount - 1}
                   aria-label='Next submitted votes'
                 >
-                  Next
+                  {t("actionNext")}
                 </UiButton>
               </div>
             ) : null}
@@ -779,7 +774,7 @@ export default function QuestionnaireResultsDashboard({
                     />
                     {!entry.accepted ? (
                       <p className='simple-auditor-status-chip simple-auditor-status-chip-invalid'>
-                        Invalid
+                        {t("invalid")}
                       </p>
                     ) : null}
                   </div>
@@ -791,17 +786,17 @@ export default function QuestionnaireResultsDashboard({
                         </dd>
                       </div>
                       <div className='simple-auditor-submission-meta-time'>
-                        <dt>Submission time</dt>
+                        <dt>{t("submittedAt")}</dt>
                         <dd>{formatQuestionnaireTime(entry.response.submittedAt ?? entry.event.created_at ?? 0)}</dd>
                       </div>
                       <div className='simple-auditor-submission-meta-response'>
-                        <dt>Response ID</dt>
+                        <dt>{t("responseId")}</dt>
                         <dd>{entry.response.responseId}</dd>
                       </div>
                     </dl>
                     {!entry.accepted ? (
                       <p className='simple-auditor-invalid-reason'>
-                        Invalid reason: {formatInvalidReason(entry.rejectionReason)}
+                        {t("invalidReason")} {formatInvalidReason(entry.rejectionReason)}
                       </p>
                     ) : null}
                     {renderResponseDisclosure(entry)}
@@ -812,7 +807,7 @@ export default function QuestionnaireResultsDashboard({
           </ul>
         )}
         {filteredResponseDetails.length === 0 ? (
-          <p className='simple-voter-empty'>No voter responses match the current filter.</p>
+          <p className='simple-voter-empty'>{t("noVoterFilter")}</p>
         ) : null}
       </>
     ) : (
@@ -832,14 +827,14 @@ export default function QuestionnaireResultsDashboard({
         ) : null}
         {isSessionVariant ? (
           <div className='simple-session-results-heading'>
-          <h2 className='simple-voter-section-title'>{publishedTotalsAvailable ? "Published Results" : "Live Results"}</h2>
+          <h2 className='simple-voter-section-title'>{publishedTotalsAvailable ? t("publishedResults") : t("liveResults")}</h2>
             {actions ? <div className='simple-session-results-actions'>{actions}</div> : null}
             <div className='simple-session-live-status' aria-label='Live status'>
               <span className='simple-session-live-status-value'>
                 {pendingLiveTotalCount > 0 ? visibleProgressLabel : publishedTotalsAvailable ? publishedProgressLabel : loadedResponsesLabel}
               </span>
               <StackedResultBar
-                finalValue={publishedTotalsAvailable ? displayValidCount : 0}
+                finalValue={publishedTotalsAvailable ? displayValidCount : loadedAcceptedCount}
                 pendingValue={pendingLiveAcceptedCount}
                 maxValue={Math.max(visibleTotalCount, 1)}
               />
@@ -854,8 +849,8 @@ export default function QuestionnaireResultsDashboard({
             {isSessionVariant ? resultSummary : null}
             {isSessionVariant ? (
               <div className='simple-session-result-legend' aria-label='Vote status legend'>
-                <span><i className='is-submitted' aria-hidden='true' />Published results</span>
-                {!publishedTotalsAvailable ? <span><i className='is-live' aria-hidden='true' />Live accepted votes</span> : null}
+                <span><i className='is-submitted' aria-hidden='true' />{publishedTotalsAvailable ? t("publishedResults") : t("acceptedVotes")}</span>
+                {!publishedTotalsAvailable ? <span><i className='is-live' aria-hidden='true' />{t("provisionalAnswers")}</span> : null}
               </div>
             ) : null}
             {!isSessionVariant && (actions || (canExportResults && onExportResults)) ? (
@@ -866,7 +861,7 @@ export default function QuestionnaireResultsDashboard({
                     className='simple-auditor-export-button'
                     onPress={onExportResults}
                   >
-                    Export results
+                    {t("exportResults")}
                   </UiButton>
                 ) : null)}
               </div>
@@ -887,7 +882,7 @@ export default function QuestionnaireResultsDashboard({
                     <div className='simple-auditor-status-detail-row'>
                       <span className='simple-auditor-status-icon' aria-hidden='true'><CircleHelp /></span>
                       <div>
-                        <dt>Question</dt>
+                        <dt>{t("voterQuestion")}</dt>
                         <dd>{questionnaire.title}</dd>
                       </div>
                     </div>
@@ -895,7 +890,7 @@ export default function QuestionnaireResultsDashboard({
                       <div className='simple-auditor-status-detail-row'>
                         <span className='simple-auditor-status-icon' aria-hidden='true'><FileText /></span>
                         <div>
-                          <dt>Description</dt>
+                          <dt>{t("voteDescription")}</dt>
                           <dd>{questionnaireDescription}</dd>
                         </div>
                       </div>
@@ -920,9 +915,9 @@ export default function QuestionnaireResultsDashboard({
                 </section>
                 <section className='simple-auditor-status-card simple-auditor-total-card'>
                   <span className='simple-auditor-status-icon' aria-hidden='true'><Users /></span>
-                  <p className='simple-auditor-summary-label'>Responses</p>
+                  <p className='simple-auditor-summary-label'>{t("responses")}</p>
                   <StackedResultBar
-                    finalValue={publishedTotalsAvailable ? displayValidCount : 0}
+                    finalValue={publishedTotalsAvailable ? displayValidCount : loadedAcceptedCount}
                     pendingValue={pendingLiveAcceptedCount}
                     maxValue={Math.max(visibleTotalCount, 1)}
                   />
@@ -961,19 +956,19 @@ export default function QuestionnaireResultsDashboard({
                 className='simple-auditor-results-dropdown'
                 headClassName='simple-auditor-results-dropdown-head'
                 defaultOpen
-                title={<span className='simple-voter-section-title simple-auditor-results-subtitle' role='heading' aria-level={2}>Results</span>}
+                title={<span className='simple-voter-section-title simple-auditor-results-subtitle' role='heading' aria-level={2}>{t("results")}</span>}
               >
                 {resultSummary}
                 <HumanReadableResultsSummary results={humanReadableResults} />
                 {effectiveQuestionSummaries.length > 0 ? (
                   <UiTextField
-                    label='Filter results'
+                    label={t("resultFilter")}
                     fieldClassName='simple-auditor-results-filter'
                     inputProps={{
                       id: 'simple-auditor-results-search',
                       value: resultSearchQuery,
                       onChange: (event) => setResultSearchQuery(event.target.value),
-                      placeholder: 'Search by question, type, or option...',
+                      placeholder: t("resultSearch"),
                     }}
                   />
                 ) : null}
@@ -985,7 +980,7 @@ export default function QuestionnaireResultsDashboard({
               <AuditorDropdown
                 className='simple-auditor-verification-dropdown'
                 headClassName='simple-auditor-verification-dropdown-head'
-                title={<span className='simple-voter-section-title simple-auditor-results-subtitle' role='heading' aria-level={2}>Verification pack (auditors)</span>}
+                title={<span className='simple-voter-section-title simple-auditor-results-subtitle' role='heading' aria-level={2}>{t("verificationPack")}</span>}
               >
                 <ResultVerificationPack
                   resultHash={resultHash}
@@ -1004,7 +999,7 @@ export default function QuestionnaireResultsDashboard({
         isSessionVariant ? (
           <section className='simple-voter-section simple-auditor-submissions-section simple-session-submissions-section'>
             <div className='simple-auditor-submissions-header'>
-              <h2 className='simple-voter-section-title'>Submitted Votes</h2>
+              <h2 className='simple-voter-section-title'>{t("submittedVotes")}</h2>
             </div>
             {submittedVotesContent}
           </section>
@@ -1013,7 +1008,7 @@ export default function QuestionnaireResultsDashboard({
             className='simple-auditor-submissions-section simple-auditor-submissions-dropdown'
             headClassName='simple-auditor-submissions-dropdown-head'
             defaultOpen
-            title={<span className='simple-voter-section-title' role='heading' aria-level={2}>Submitted Votes</span>}
+            title={<span className='simple-voter-section-title' role='heading' aria-level={2}>{t("submittedVotes")}</span>}
           >
             <div className='simple-auditor-submissions-dropdown-body'>
               {submittedVotesContent}
@@ -1035,7 +1030,7 @@ export default function QuestionnaireResultsDashboard({
             className='token-fingerprint-overlay-close'
             onPress={() => setFreeTextViewerQuestionId(null)}
           >
-            Close
+            {t("actionClose")}
           </UiButton>
           <div className='token-fingerprint-overlay-card simple-auditor-full-results-card' onClick={(event) => event.stopPropagation()}>
             <h3 className='simple-voter-question'>
@@ -1067,7 +1062,7 @@ export default function QuestionnaireResultsDashboard({
               Array.isArray(entry.response.answers)
               && entry.response.answers.some((answer) => answer.questionId === freeTextViewerQuestionId && answer.answerType === "free_text")
             )) ? (
-              <p className='simple-voter-empty'>No free-text payloads are publicly available for this question.</p>
+              <p className='simple-voter-empty'>{t("noFreeText")}</p>
             ) : null}
           </div>
         </section>

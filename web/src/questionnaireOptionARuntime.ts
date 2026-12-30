@@ -1088,6 +1088,18 @@ function electionStateForSubmissionValidation(input: {
     : input.election.state;
 }
 
+// Issuing a credential and processing a vote can overlap across relay awaits.
+// Neither writer owns the other’s registers. Never restore its stale snapshot.
+function withSubmissionRegisters(admissions: CoordinatorElectionState, votes: CoordinatorElectionState): CoordinatorElectionState {
+  return {
+    ...admissions,
+    receivedSubmissions: votes.receivedSubmissions,
+    acceptedNullifiers: votes.acceptedNullifiers,
+    acceptanceResults: votes.acceptanceResults,
+    lastUpdatedAt: nowIso(),
+  };
+}
+
 function stateForSubmissionIntake(input: {
   state: CoordinatorElectionState;
   submission: BallotSubmission;
@@ -1200,7 +1212,14 @@ export class QuestionnaireOptionAVoterRuntime {
       throw new OptionARuntimeError("invalid_submission", "Enter the ten-digit admission code. If this is an older code, also enter its master-list number.");
     }
     this.paperBallotAdmissionKey = registryKey;
-    return this.requestBlindBallot({ forceResend: true });
+    const result = await this.requestBlindBallot({ forceResend: true });
+    // An automatic request may have captured its payload before the code was entered.
+    // Reuse its saved request and secrets, not its uncoded delivery result.
+    if (this.paperBallotAdmissionKey === registryKey && !result.credentialReady && !result.submission
+      && result.blindRequest && result.blindRequest.paperBallotAdmissionKey !== registryKey) {
+      return this.requestBlindBallot({ forceResend: true });
+    }
+    return result;
   }
 
   getFlags() {
@@ -4185,6 +4204,7 @@ export class QuestionnaireOptionACoordinatorRuntime {
   private stopSubmissionSubscription: (() => void) | null = null;
   private stopBlindIssuanceAckSubscription: (() => void) | null = null;
   private stopParticipantStatusSubscription: (() => void) | null = null;
+  private liveRequestsPending = false;
   private liveBlindRequestProcessInFlight: Promise<void> | null = null;
   private liveSubmissionProcessInFlight: Promise<void> | null = null;
   private processBlindRequestsInFlight: Promise<CoordinatorElectionState> | null = null;
@@ -4289,12 +4309,16 @@ export class QuestionnaireOptionACoordinatorRuntime {
   }
 
   private triggerBlindRequestProcessingFromLive() {
+    this.liveRequestsPending = true;
     if (this.liveBlindRequestProcessInFlight) {
       return this.liveBlindRequestProcessInFlight;
     }
     this.liveBlindRequestProcessInFlight = (async () => {
-      await this.processPendingBlindRequests();
-      await this.publishPendingBlindIssuancesToDm();
+      // A new request can arrive after the current pass took its queue snapshot.
+      do {
+        this.liveRequestsPending = false;
+        await this.processPendingBlindRequests({ publishIssuances: true });
+      } while (this.liveRequestsPending);
     })().finally(() => {
       this.liveBlindRequestProcessInFlight = null;
     });
@@ -4676,6 +4700,15 @@ export class QuestionnaireOptionACoordinatorRuntime {
     return this.state;
   }
 
+  // Never parallelise eligibility, signing decisions or interactive signer prompts.
+  private async deliverByRecipient<T>(items: Iterable<T>, send: (item: T) => Promise<void>) {
+    const pending = items[Symbol.iterator]();
+    const drain = async () => {
+      for (let item = pending.next(); !item.done; item = pending.next()) await send(item.value);
+    };
+    await Promise.all(Array.from({ length: this.fallbackNsec?.trim() ? 4 : 1 }, drain));
+  }
+
   private async publishBlindRequestAckDm(request: BlindBallotRequest) {
     if (this.shouldSkipBlindRequestAck(request)) {
       optionAFlowLog("coordinator", "blind_request_ack_publish_skipped_downstream_proof", {
@@ -4818,6 +4851,10 @@ export class QuestionnaireOptionACoordinatorRuntime {
   }
 
   private recordBlindIssuanceAck(ack: BlindIssuanceAck) {
+    const previous = readBlindIssuanceAckRecord(ack.requestId);
+    if (previous?.issuanceId === ack.issuanceId && previous.electionId === ack.electionId
+      && previous.invitedNpub === ack.invitedNpub && previous.ackedAt === ack.ackedAt
+      && this.state?.whitelist[ack.invitedNpub]?.issuanceId === ack.issuanceId) return;
     storeBlindIssuanceAckRecord({
       requestId: ack.requestId,
       electionId: ack.electionId,
@@ -5257,32 +5294,29 @@ export class QuestionnaireOptionACoordinatorRuntime {
   }
 
   addPaperBallotAdmission(entry: PaperBallotAdmissionEntry) {
+    return this.addPaperBallotAdmissions([entry])[0];
+  }
+
+  addPaperBallotAdmissions(entries: PaperBallotAdmissionEntry[]) {
     if (!this.state || !this.coordinatorNpub) {
       throw new OptionARuntimeError("not_logged_in", "Organiser login is required.");
     }
-    const registryKey = entry.registryKey.trim().toLowerCase();
-    if (!isPaperBallotAdmissionEntry(entry) || entry.electionId !== this.electionId) {
-      throw new OptionARuntimeError("invalid_submission", "Paper ballot admission is invalid.");
+    const admissions = { ...this.state.paperBallotAdmissions };
+    let changed = false;
+    for (const entry of entries) {
+      if (!isPaperBallotAdmissionEntry(entry) || entry.electionId !== this.electionId) {
+        throw new OptionARuntimeError("invalid_submission", "Paper ballot admission is invalid.");
+      }
+      if (admissions[entry.registryKey]) continue;
+      admissions[entry.registryKey] = entry;
+      changed = true;
     }
-    const existing = this.state.paperBallotAdmissions?.[registryKey];
-    if (existing) return existing;
-    const next: PaperBallotAdmissionEntry = {
-      electionId: this.electionId,
-      registryKey,
-      expiresAt: entry.expiresAt,
-      state: entry.state,
-      redeemedAt: entry.redeemedAt ?? null,
-      redeemedRequestId: entry.redeemedRequestId ?? null,
-      redeemedIssuanceId: entry.redeemedIssuanceId ?? null,
-      ...(entry.state === "redeemed" && entry.redeemedNpub ? { redeemedNpub: entry.redeemedNpub } : {}),
-    };
-    this.state = {
-      ...this.state,
-      paperBallotAdmissions: { ...sanitisePaperBallotAdmissions(this.state.paperBallotAdmissions), [registryKey]: next },
-      lastUpdatedAt: nowIso(),
-    };
-    this.persistCoordinatorState("paper_ballot_admission_added", { force: true });
-    return next;
+    const registry = sanitisePaperBallotAdmissions(admissions);
+    if (changed) {
+      this.state = { ...this.state, paperBallotAdmissions: registry, lastUpdatedAt: nowIso() };
+      this.persistCoordinatorState("paper_ballot_admission_added", { force: true });
+    }
+    return entries.map(({ registryKey }) => registry[registryKey]);
   }
 
   revokePaperBallotAdmission(registryKey: string) {
@@ -5959,7 +5993,7 @@ export class QuestionnaireOptionACoordinatorRuntime {
       entries.push(issuance);
       issuancesByRecipient.set(issuance.invitedNpub, entries);
     }
-    for (const recipientIssuances of issuancesByRecipient.values()) {
+    await this.deliverByRecipient(issuancesByRecipient.values(), async (recipientIssuances) => {
       const attemptedAt = nowIso();
       let eventId: string | null = null;
       let success = false;
@@ -6007,7 +6041,7 @@ export class QuestionnaireOptionACoordinatorRuntime {
           this.issuanceDmRepublishRequests.delete(issuance.requestId);
         }
       }
-    }
+    });
     return delivered;
   }
 
@@ -6252,17 +6286,30 @@ export class QuestionnaireOptionACoordinatorRuntime {
     return delivered;
   }
 
-  async processPendingBlindRequests() {
-    if (this.processBlindRequestsInFlight) {
-      return this.processBlindRequestsInFlight;
-    }
-    this.processBlindRequestsInFlight = this.processPendingBlindRequestsInternal().finally(() => {
+  async processPendingBlindRequests(options?: { publishIssuances?: boolean }) {
+    // Manual approval or a mailbox sync may enqueue requests after the live pass
+    // took its snapshot. Wait for it, then process the current queue.
+    while (this.processBlindRequestsInFlight) await this.processBlindRequestsInFlight;
+    const acknowledgements = new Map<string, BlindBallotRequest[]>();
+    const sendReceipts = () => this.deliverByRecipient(acknowledgements.values(), async (requests) => {
+      for (const request of requests) await this.publishBlindRequestAckDm(request);
+    });
+    this.processBlindRequestsInFlight = this.processPendingBlindRequestsInternal(acknowledgements).then(async (state) => {
+      // Admission is persisted. Prioritise credentials but keep interactive signer prompts serial.
+      if (options?.publishIssuances && this.fallbackNsec?.trim()) {
+        await Promise.all([this.publishPendingBlindIssuancesToDm(), sendReceipts()]);
+      } else {
+        if (options?.publishIssuances) await this.publishPendingBlindIssuancesToDm();
+        await sendReceipts();
+      }
+      return state;
+    }).finally(() => {
       this.processBlindRequestsInFlight = null;
     });
     return this.processBlindRequestsInFlight;
   }
 
-  private async processPendingBlindRequestsInternal() {
+  private async processPendingBlindRequestsInternal(acknowledgements: Map<string, BlindBallotRequest[]>) {
     if (!this.state || !this.coordinatorNpub) {
       throw new OptionARuntimeError("not_logged_in", "Organiser login is required.");
     }
@@ -6273,6 +6320,11 @@ export class QuestionnaireOptionACoordinatorRuntime {
         electionId: this.electionId,
       });
     }
+    const queueAck = (request: BlindBallotRequest) => {
+      const requests = acknowledgements.get(request.invitedNpub) ?? [];
+      requests.push(request);
+      acknowledgements.set(request.invitedNpub, requests);
+    };
     const queue = listBlindRequests(this.electionId);
     if (queue.length === 0) {
       optionAFlowLog("coordinator", "process_blind_requests_skipped_empty_queue", {
@@ -6434,7 +6486,7 @@ export class QuestionnaireOptionACoordinatorRuntime {
         const existingIssuance = findIssuedBlindResponse(next, request);
         if (received.error === "already_issued" && existingIssuance) {
           const enriched = this.enrichIssuanceWithDefinitionReference(existingIssuance);
-          await this.publishBlindRequestAckDm(request);
+          queueAck(request);
           this.maybeQueueIssuanceRepublish(enriched, request);
           next = {
             ...next,
@@ -6462,7 +6514,7 @@ export class QuestionnaireOptionACoordinatorRuntime {
       if (!blindSigningPrivateKey) {
         continue;
       }
-      await this.publishBlindRequestAckDm(request);
+      queueAck(request);
       const definitionHash = cachedDefinition ? questionnaireDefinitionHash(cachedDefinition) : null;
       const existingIssuance = findIssuedBlindResponse(next, request);
       if (existingIssuance) {
@@ -6524,8 +6576,8 @@ export class QuestionnaireOptionACoordinatorRuntime {
       storeBlindIssuance(issuance);
       dequeueBlindRequest(request.requestId);
     }
-    this.state = next;
     const stateChanged = next !== originalState;
+    if (stateChanged) this.state = this.state === originalState ? next : withSubmissionRegisters(next, this.state);
     const pendingAuthorizationsChanged = pendingAuthorizationsBefore !== JSON.stringify(this.pendingAuthorizationsByNpub);
     if (stateChanged || pendingAuthorizationsChanged) {
       this.persistCoordinatorState("process_pending_blind_requests");
@@ -6571,7 +6623,7 @@ export class QuestionnaireOptionACoordinatorRuntime {
     const queuedSubmissionIds = new Set(queue.map((entry) => entry.submissionId));
     const publicResponses = await fetchQuestionnaireBlindResponses({
       questionnaireId: this.electionId,
-      limit: 400,
+      limit: 2_000,
       relays: this.getPreferredDmRelays(),
     }).catch(() => []);
     for (const entry of publicResponses) {
@@ -6628,7 +6680,9 @@ export class QuestionnaireOptionACoordinatorRuntime {
         },
         submittedAt: new Date((entry.response.submittedAt ?? entry.event.created_at) * 1000).toISOString(),
       };
-      enqueueSubmission(syntheticSubmission);
+      // Public rounds always replay from relays, not the private DM queue.
+      // Rewriting that entire queue per fetched vote makes recovery quadratic.
+      if (!publicSubmissionFlow) enqueueSubmission(syntheticSubmission);
       queue.push(syntheticSubmission);
       queuedSubmissionIds.add(syntheticSubmission.submissionId);
     }
@@ -6776,8 +6830,8 @@ export class QuestionnaireOptionACoordinatorRuntime {
       dequeueSubmission(submission.submissionId);
     }
 
-    this.state = next;
     if (next !== originalState) {
+      this.state = this.state === originalState ? next : withSubmissionRegisters(this.state, next);
       this.persistCoordinatorState("process_pending_submissions");
     }
     return this.state;

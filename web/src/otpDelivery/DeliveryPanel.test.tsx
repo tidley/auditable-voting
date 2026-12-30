@@ -27,7 +27,7 @@ function makeProps() {
   return {
     electionId: ELECTION_ID,
     definition: DEFINITION,
-    runtime: { addPaperBallotAdmission: vi.fn() },
+    runtime: { addPaperBallotAdmissions: vi.fn() },
     voterUrl: AUTO_REQUEST_INVITE_URL,
     onAdmissionsChanged: vi.fn(),
   };
@@ -77,7 +77,7 @@ describe("Resident email admission", () => {
     await importCsv([CSV_HEADER, "101,not-an-email,,Alice Smith", "101,duplicate@example.org,,Duplicate"].join("\n"));
     expect(screen.getByRole("alert").textContent).toContain("invalid email");
     expect(screen.getByRole("table", { name: "Residents" }).querySelectorAll("tbody tr")).toHaveLength(2);
-    expect(props.runtime.addPaperBallotAdmission).not.toHaveBeenCalled();
+    expect(props.runtime.addPaperBallotAdmissions).not.toHaveBeenCalled();
   });
 
   it("renders imported values as editable fields and supports adding and removing rows", async () => {
@@ -100,7 +100,7 @@ describe("Resident email admission", () => {
   });
 
   it("sets a 24-hour batch default without deleting imported residents", async () => {
-    expect(emailVoterUrl(AUTO_REQUEST_INVITE_URL)).toBe(VOTER_URL);
+    expect(emailVoterUrl(AUTO_REQUEST_INVITE_URL)).toBe(`${VOTER_URL}&admission=code`);
     expect(emailVoterUrl(`${VOTER_URL}&request_ballot=1`)).not.toContain("request_ballot");
     const now = new Date("2026-01-05T10:15:00");
     expect(batchDefaultExpiry(now)).toBe("2026-01-06T10:15");
@@ -124,7 +124,7 @@ describe("Resident email admission", () => {
     const csv = await latestCsv();
     expect(csv).toBe([CSV_HEADER, '101,alice@example.org,,"Smith, Alice"', "102,bob@example.org,,Bob Jones"].join("\n"));
     expect(await screen.findByText("Resident CSV exported.")).toBeTruthy();
-    expect(props.runtime.addPaperBallotAdmission).not.toHaveBeenCalled();
+    expect(props.runtime.addPaperBallotAdmissions).not.toHaveBeenCalled();
   });
 
   it("registers admissions, locks identity fields, and masks codes until deliberately revealed", async () => {
@@ -134,7 +134,8 @@ describe("Resident email admission", () => {
     await importCsv(VALID_CSV);
     await generateAdmissions();
 
-    expect(props.runtime.addPaperBallotAdmission).toHaveBeenCalledTimes(2);
+    expect(props.runtime.addPaperBallotAdmissions).toHaveBeenCalledOnce();
+    expect(props.runtime.addPaperBallotAdmissions.mock.calls[0][0]).toHaveLength(2);
     expect(props.onAdmissionsChanged).toHaveBeenCalledOnce();
     expect((screen.getByLabelText("Email for row resident-row-1") as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByLabelText("Code expiry") as HTMLInputElement).disabled).toBe(true);
@@ -149,7 +150,7 @@ describe("Resident email admission", () => {
     expect(screen.getByLabelText("Code for resident 102").textContent).toContain("•••••-•••••");
     await userEvent.click(within(row).getByRole("button", { name: "Copy code for resident 101" }));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(code));
-    expect(JSON.stringify(props.runtime.addPaperBallotAdmission.mock.calls)).not.toContain(code?.replace("-", ""));
+    expect(JSON.stringify(props.runtime.addPaperBallotAdmissions.mock.calls)).not.toContain(code?.replace("-", ""));
     expect(JSON.stringify(window.localStorage)).not.toContain("alice@example.org");
 
     await importCsv([CSV_HEADER, "103,carol@example.org,,Carol"].join("\n"));
@@ -216,7 +217,7 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(bundle, "exported-bundle.csv");
     expect(await screen.findByText(/Exported delivery bundle loaded: 1 recipient/)).toBeTruthy();
-    expect(props.runtime.addPaperBallotAdmission).not.toHaveBeenCalled();
+    expect(props.runtime.addPaperBallotAdmissions).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Generate admission codes" })).toBeNull();
     await userEvent.click(await screen.findByRole("button", { name: "Send emails" }));
     expect(await screen.findByText("Email delivery: 1 sent, 0 already sent, 0 failed.")).toBeTruthy();
@@ -231,7 +232,7 @@ describe("Resident email admission", () => {
     fireEvent.change(screen.getByLabelText("Code expiry"), { target: { value: "2000-01-01T12:30" } });
     await userEvent.click(screen.getByRole("button", { name: "Generate admission codes" }));
     expect(await screen.findByText("Open and publish the questionnaire before generating resident email admissions.")).toBeTruthy();
-    expect(props.runtime.addPaperBallotAdmission).not.toHaveBeenCalled();
+    expect(props.runtime.addPaperBallotAdmissions).not.toHaveBeenCalled();
 
     cleanup();
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
@@ -239,7 +240,7 @@ describe("Resident email admission", () => {
     fireEvent.change(screen.getByLabelText("Code expiry"), { target: { value: "2000-01-01T12:30" } });
     await userEvent.click(screen.getByRole("button", { name: "Generate admission codes" }));
     expect(await screen.findByText("Code expiry must be in the future.")).toBeTruthy();
-    expect(props.runtime.addPaperBallotAdmission).not.toHaveBeenCalled();
+    expect(props.runtime.addPaperBallotAdmissions).not.toHaveBeenCalled();
   });
 
   it("sends the exact generated bundle through a discovered local sender and updates Delivery", async () => {
@@ -287,7 +288,7 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(VALID_CSV);
     await generateAdmissions();
-    expect(await screen.findByText(/Local sender not connected/)).toBeTruthy();
+    expect(await screen.findByText(/Sender offline/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Send emails" })).toBeNull();
     expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
   });

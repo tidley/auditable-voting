@@ -682,6 +682,10 @@ export function listInvitesForElectionFromMailbox(electionId: string) {
 export function enqueueBlindRequest(request: BlindBallotRequest) {
   const queue = readJson<BlindBallotRequest[]>(REQUEST_QUEUE_KEY, []);
   const sanitised = sanitiseBlindBallotRequest(request);
+  // An older uncoded copy may arrive after the admission update.
+  if (!sanitised.paperBallotAdmissionKey && queue.some((entry) => entry.requestId === sanitised.requestId
+    && entry.electionId === sanitised.electionId && entry.invitedNpub === sanitised.invitedNpub
+    && entry.paperBallotAdmissionKey)) return;
   const next = queue
     .map((entry) => sanitiseBlindBallotRequest(entry))
     .filter((entry) => entry.requestId !== sanitised.requestId);
@@ -832,7 +836,7 @@ export function listSubmissions(electionId: string) {
 export function dequeueSubmission(submissionId: string) {
   const queue = readJson<BallotSubmission[]>(SUBMISSION_QUEUE_KEY, []);
   const next = queue.filter((entry) => entry.submissionId !== submissionId);
-  writeJson(SUBMISSION_QUEUE_KEY, next);
+  if (next.length !== queue.length) writeJson(SUBMISSION_QUEUE_KEY, next);
 }
 
 export function storeBallotSubmissionAckRecord(input: {

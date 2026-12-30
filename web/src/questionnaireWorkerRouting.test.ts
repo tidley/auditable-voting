@@ -44,6 +44,18 @@ describe("questionnaire worker routing", () => {
     window.localStorage.clear();
   });
 
+  it("skips revocation reads only when no delegation was found", async () => {
+    querySync.mockResolvedValue([]);
+    expect(await fetchQuestionnaireActiveWorkerDelegationForCapability({
+      questionnaireId: "q_no_worker", capability: "issue_blind_tokens", coordinatorNpub,
+      relays: ["wss://relay.nostr.net"],
+    })).toBeNull();
+    expect(querySync).toHaveBeenCalled();
+    for (const [, filter] of querySync.mock.calls) {
+      expect(filter.kinds).toEqual([OPTIONA_WORKER_DELEGATION_KIND]);
+    }
+  });
+
   it("finds old worker delegations by organiser author when they lack a questionnaire tag", async () => {
     const delegation: WorkerDelegationCertificate = {
       type: "worker_delegation",

@@ -34,7 +34,7 @@
   <h2>1. End-to-end flow</h2>
   <ol class="flow" aria-label="Voting flowchart with admission and publication branches">
     <li><strong>Organiser:</strong> prepare questions and eligibility → publish the signed definition.</li>
-    <li><strong>Admission branch:</strong> general/private invitation <em>or</em> paper code + master-list number. Paper inputs derive a combined election/number/code hash locally.</li>
+    <li><strong>Admission branch:</strong> general/private invitation <em>or</em> printed or emailed code. The voter’s browser derives the admission hash. Only older codes require a master-list number.</li>
     <li><strong>Configured issuer:</strong> browser or Linux worker checks election window, eligibility, scope and admission state. Invalid/pending requests need correction or approval; valid requests receive a blind signature.</li>
     <li><strong>Voter:</strong> unblind credentials locally → answer visible applicable questions → submit.</li>
     <li><strong>Publication branch:</strong>
@@ -79,9 +79,9 @@
     <li>Create questions, opening/closing times, groups, required questions and conditional follow-ups. English is the base; French/Tamil are optional. Paper output is English.</li>
     <li>Choose browser issuance or the delegated Linux worker. Keep the issuer online and deliver the worker's private configuration before use.</li>
     <li>Choose general/private invites or paper/email credential codes. For private batching, set the signed worker identity, DM relay allowlist, threshold and deadline with queue/release delegation before publishing. Do not add these to an immutable published definition.</li>
-    <li>Publish and open/select the questionnaire in Organiser so its issuer runtime is available. Under <strong>Session → Results &amp; Voters</strong> (Voters), find <strong>Paper ballot access</strong>. Enter master-list numbers and a future expiry; generate and print the Crockford codes. Treat printouts as sensitive bearer material.</li>
+    <li>Publish, then open <strong>Voters → Paper ballots</strong>. Paste master-list numbers. Check the count and local expiry. Select <strong>Generate printable codes</strong>, then <strong>Open printable ballots</strong>. Print or save as PDF before leaving. Give each voter only their own pages. Share the voter link separately if no QR appears.</li>
     <li>For email, start the loopback companion with <code>npm --prefix web run email:sender</code> and open its local URL. In <strong>Resident email admission</strong>, <strong>Import</strong> loads an editable roster; <strong>Add row</strong>, <strong>Set defaults</strong> and one context-sensitive <strong>Export</strong> complete the table. Set a future expiry, generate the same credentials, then choose SMTP or cashu.email and click <strong>Send emails</strong>. The companion sends one recipient-specific message and keeps credentials out of the browser. Export remains the fallback. Rehearse with controlled inboxes; the provider can see recipient addresses/messages. See <code>docs/otp-delivery.md</code> in the source repository.</li>
-    <li>Only the combined election/number/code hash and lifecycle metadata persist. No separate roster mapping is stored. <strong>Do not regenerate for the same roster after reload:</strong> earlier codes cannot automatically be found/revoked and both may remain usable. Duplicate checks cover only the open paper or email batch.</li>
+    <li>Only the admission hash and lifecycle metadata persist. New codes use the election and code; older ones also use the master-list number. No separate roster mapping is stored. <strong>Do not regenerate for the same roster after reload:</strong> earlier codes cannot automatically be found/revoked and both may remain usable. Duplicate checks cover only the open paper or email batch.</li>
     <li>Test receipts, emailed links and batch release in a separate rehearsal election before using the configuration for real voters. Share invites only once the issuer is ready. Separate credential delivery from aggregate queue progress. General requests may need approval; valid admission-code requests issue without another manual approval.</li>
     <li>Allow final batch release to finish, then close and publish results through the organiser controls. Paper/email-admission rounds use organiser-controlled closure, not automatic expected-count completion.</li>
     <li>Have an independent Observer verify the result.</li>
@@ -90,7 +90,7 @@
 <section id="voter">
   <h2>5. Voter tutorial</h2>
   <ol>
-    <li>Open your questionnaire invite. For printed or emailed access, enter the admission code and master-list number on Vote. They derive the admission hash locally and never enter the anonymous response.</li>
+    <li>Scan the QR or open the voting link. Enter the ten digits and select <strong>Use admission code</strong>. Only older codes need a master-list number. Submit online; marks on paper do not count. Your code is not part of the anonymous response.</li>
     <li>Send the request and wait for credentials. Correct a mistyped admission request while pending. An admitted code binds to that voter identity, not another identity. Retain browser state or an encrypted backup.</li>
     <li>Select a language if needed. Answer applicable questions only; required visible questions must be complete. Follow printed answer/leave-blank instructions.</li>
     <li>Submit. With private batching, wait for the authenticated <strong>Queued privately</strong> receipt. Read any rejection reason; sending a DM alone does not mean acceptance.</li>

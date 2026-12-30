@@ -9,6 +9,7 @@ import {
   fetchOptionABlindIssuanceDms,
   fetchOptionABlindIssuanceDmsWithNsec,
   fetchOptionABlindRequestDmsWithNsec,
+  fetchOptionAWorkerStatusDmsWithNsec,
   fetchOptionAParticipantStatusDms,
   fetchOptionAParticipantStatusDmsWithNsec,
   parseOptionADmEnvelopeContent,
@@ -175,6 +176,23 @@ describe("questionnaireOptionABlindDm", () => {
     publish.mockReset();
     queueNostrPublish.mockReset();
     publishToRelaysStaggered.mockReset();
+  });
+
+  it("accepts Guardian status only from the claimed worker", async () => {
+    const owner = generateSecretKey();
+    const worker = generateSecretKey();
+    const publicKey = getPublicKey(owner);
+    const coordinatorNpub = nip19.npubEncode(publicKey);
+    const snapshot = {
+      type: "worker_status", schemaVersion: 1, state: "online", coordinatorNpub,
+      workerNpub: nip19.npubEncode(getPublicKey(worker)), heartbeatAt: new Date().toISOString(),
+    };
+    const wrap = (sender: Uint8Array) => nip17.wrapEvent(sender, { publicKey }, JSON.stringify(snapshot));
+    const options = { coordinatorNpub, nsec: nip19.nsecEncode(owner) };
+    querySync.mockResolvedValue([wrap(generateSecretKey())]);
+    expect(await fetchOptionAWorkerStatusDmsWithNsec(options)).toEqual([]);
+    querySync.mockResolvedValue([wrap(worker)]);
+    expect(await fetchOptionAWorkerStatusDmsWithNsec(options)).toEqual([snapshot]);
   });
 
   it("publishes a blind request DM as gift-wrapped event", async () => {
@@ -409,8 +427,9 @@ describe("questionnaireOptionABlindDm", () => {
 
     const relays = publishToRelaysStaggered.mock.calls[0]?.[1] as string[];
     expect(relays).toEqual([
-      "wss://vm-1734.lnvps.cloud/",
-      "wss://relay.nostr.net",
+      "wss://relay.primal.net",
+      "wss://relay.nos.social",
+      "wss://nostr.bitcoiner.social",
     ]);
     expect(relays).not.toContain("wss://relay.nostr.info");
   });
@@ -599,6 +618,20 @@ describe("questionnaireOptionABlindDm", () => {
       compressedLength: 0,
       originalLength: 1024 * 1024 + 1,
     }))).toThrow("exceeds the supported size");
+  });
+
+  it("prefers the coded update regardless of request order", async () => {
+    const secret = generateSecretKey();
+    const publicKey = getPublicKey(secret);
+    const request = makeRequest({ requestId: "upgrade", invitedNpub: nip19.npubEncode(publicKey) });
+    const coded = { ...request, paperBallotAdmissionKey: "c".repeat(64) };
+    const bundle = (requests: BlindBallotRequest[]) => nip17.wrapEvent(secret, { publicKey }, JSON.stringify({
+      type: "optiona_blind_request_bundle_dm", schemaVersion: 1, requests, sentAt: new Date().toISOString(),
+    }), "Request");
+    querySync.mockResolvedValue([bundle([request, coded, request])]);
+    const requests = await fetchOptionABlindRequestDmsWithNsec({ nsec: nip19.nsecEncode(secret), electionId: request.electionId, limit: 20 });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].paperBallotAdmissionKey).toBe(coded.paperBallotAdmissionKey);
   });
 
   it("reads blind request and issuance DMs via local nsec", async () => {
@@ -814,13 +847,14 @@ describe("questionnaireOptionABlindDm", () => {
     const relays = giftWrapCall?.[0] as string[];
 
     expect(relays).toEqual([
-      "wss://vm-1734.lnvps.cloud/",
-      "wss://relay.nostr.net",
+      "wss://relay.primal.net",
+      "wss://relay.nos.social",
+      "wss://nostr.bitcoiner.social",
     ]);
     expect(relays).not.toContain("wss://nip17.com");
     expect(relays).not.toContain("wss://relay.nostr.info");
     expect(relays).not.toContain("wss://relay.damus.io");
-    expect(relays).not.toContain("wss://relay.primal.net");
+    expect(relays).not.toContain("wss://relay.nostr.net");
     expect(relays).not.toContain("wss://nostr.wine");
     expect(relays).not.toContain("wss://nostr.mom");
   });
@@ -1053,7 +1087,7 @@ describe("questionnaireOptionABlindDm", () => {
     const recipientNsec = nip19.nsecEncode(recipientSecret);
     const senderSecret = generateSecretKey();
     const events = Array.from({ length: 55 }, (_, index) => {
-      const isTarget = index === 48;
+      const isTarget = index === 40;
       const wrapped = nip17.wrapEvent(
         senderSecret,
         { publicKey: recipientHex, relayUrl: "wss://relay.example" },
@@ -1083,7 +1117,7 @@ describe("questionnaireOptionABlindDm", () => {
       return {
         ...wrapped,
         id: `gift_wrap_${index}`,
-        created_at: 10_000 - index,
+        created_at: 10_000 - Math.floor(index / 3),
       };
     });
 
@@ -1119,7 +1153,7 @@ describe("questionnaireOptionABlindDm", () => {
     );
     expect(querySync).toHaveBeenCalledWith(
       expect.any(Array),
-      expect.objectContaining({ kinds: [1059], limit: 20, until: 9_980 }),
+      expect.objectContaining({ kinds: [1059], limit: 22, until: 9_994 }),
     );
   });
 });

@@ -23,6 +23,13 @@ describe("issuer readiness", () => {
     }, now).title).toBe("Guardian routing mismatch");
   });
 
+  it("does not report an idle Guardian as ready for this round", () => {
+    expect(deriveIssuerReadiness({
+      mode: "delegated_worker", workerNpub: "npub1a", delegationId: "delegation_1",
+      heartbeatAt: new Date(now).toISOString(), roundConfirmed: false,
+    }, now)).toMatchObject({ level: "amber", title: "Guardian online" });
+  });
+
   it("requires a fresh heartbeat", () => {
     expect(deriveIssuerReadiness({
       mode: "delegated_worker",

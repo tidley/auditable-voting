@@ -175,6 +175,7 @@ function clearVoterInviteUrlContext() {
     "code",
     "request_ballot",
     "auto_request",
+    "admission",
     PUBLIC_LINK_FRESH_VOTER_PARAM,
   ]) {
     url.searchParams.delete(key);
@@ -1157,9 +1158,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
 
   return (
     <div className={`simple-app-shell${role === "coordinator" ? " simple-app-shell-coordinator" : ""}`}>
-      <div className='simple-shell-controls'>
-        <LanguageSwitcher />
-      </div>
+      {role !== "coordinator" ? <div className='simple-shell-controls'><LanguageSwitcher /></div> : null}
       {role === "coordinator" ? null : (
         <div className={`simple-role-switch-wrap${role === "auditor" ? " simple-auditor-topbar-wrap" : ""}`}>
           <div className='simple-role-switch-topbar'>

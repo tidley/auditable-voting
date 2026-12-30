@@ -41,10 +41,12 @@ import { deriveActorDisplayId } from "./actorDisplay";
 import QuestionnaireResultsDashboard, { type QuestionnaireResultsDashboardResponseDetail } from "./QuestionnaireResultsDashboard";
 import { readCachedQuestionnaireDefinition, storeCachedQuestionnaireDefinition, storeCachedQuestionnaireDefinitionReference } from "./questionnaireDefinitionCache";
 import { buildQuestionnaireDefinitionReference, questionnaireDefinitionEventHash, selectNewestMatchingQuestionnaireDefinition } from "./questionnaireDefinitionReference";
+import type { IssuerStatus } from "./otpDelivery/issuerStatus";
 import { tryWriteClipboard } from "./clipboard";
 import { uploadQuestionnaireResultPack } from "./questionnaireResultPack";
 import { fetchLatestQuestionnaireDefinitionByCoordinator, fetchQuestionnaireBlindResponses, fetchQuestionnaireProvisionalResponses, fetchQuestionnaireResultSummary } from "./questionnaireTransport";
-import { evaluateQuestionnaireBlindAdmissions, fetchQuestionnaireSubmissionDecisions, verifyQuestionnaireBlindResponseProofVerdicts, type QuestionnaireBlindProofVerdict } from "./questionnaireTransport";
+import { mergeEvents, resultBatch } from "./liveResults";
+import { decisionFilter, isAuthenticBlindResponseEvent, evaluateQuestionnaireBlindAdmissions, fetchQuestionnaireSubmissionDecisions, verifyQuestionnaireBlindResponseProofVerdicts, type QuestionnaireBlindProofVerdict } from "./questionnaireTransport";
 import {
   decryptQuestionnaireBlindResponseAnswers,
   parseQuestionnaireBlindResponseEvent,
@@ -58,6 +60,7 @@ import {
   type QuestionnaireProvisionalResponseEvent,
   type QuestionnaireSubmissionDecisionEvent,
 } from "./questionnaireResponsePublish";
+import { DEFAULT_NOSTR_DM_RELAYS } from "./nostrRelayConfig";
 import { decodeNsec } from "./nostrIdentity";
 import { normalizeRelaysRust } from "./wasm/auditableVotingCore";
 import {
@@ -71,6 +74,7 @@ import { LocalisedTextTranslations } from "./ui/LocalisedTextTranslations";
 import {
   type WorkerElectionConfigSnapshot,
   type PrivateQueueProgress,
+  subscribeOptionAWorkerStatusDms,
   fetchOptionAWorkerStatusDms,
   fetchOptionAWorkerStatusDmsWithNsec,
   publishOptionAWorkerDelegationDm,
@@ -87,6 +91,7 @@ import {
   publishWorkerDelegationCertificate,
   publishWorkerDelegationRevocation,
   upsertStoredWorkerDelegation,
+  workerElectionConfigSyncKey,
   type WorkerCapability,
   type WorkerDelegationCertificate,
   type WorkerDelegationRevocation,
@@ -124,22 +129,6 @@ function normaliseCloseTimerUnit(value: unknown): CloseTimerUnit {
   return CLOSE_TIMER_UNITS.some((entry) => entry.value === value)
     ? value as CloseTimerUnit
     : "minutes";
-}
-
-function stableConfigValue(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(stableConfigValue).join(",")}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) => left.localeCompare(right));
-  return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stableConfigValue(entry)}`).join(",")}}`;
-}
-
-function workerElectionConfigSyncKey(snapshot: WorkerElectionConfigSnapshot) {
-  const { configVersion: _configVersion, sentAt: _sentAt, ...config } = snapshot;
-  return `${snapshot.electionId}:${snapshot.workerNpub}:${snapshot.delegationId}:${stableConfigValue(config)}`;
 }
 
 function closeTimerUnitToMinutes(unit: CloseTimerUnit) {
@@ -183,15 +172,11 @@ type QuestionnaireCoordinatorPanelProps = {
   onConfigureQuestionnaireRelays?: () => void;
   onConfigureWorker?: (questionnaireId: string) => void;
   onWorkerDelegationChange?: (delegation: WorkerDelegationCertificate | null) => void;
-  onIssuerStatusChange?: (status: {
-    mode: "browser_only" | "delegated_worker";
-    workerNpub?: string | null;
-    heartbeatAt?: string | null;
-    delegationId?: string | null;
-    summaryIssuerNpub?: string | null;
-  }) => void;
+  onIssuerStatusChange?: (status: IssuerStatus) => void;
   onPublishedDefinitionChange?: (published: boolean) => void;
-  onWorkerActiveChange?: (active: boolean) => void;
+  guardianInbox?: ReturnType<typeof useGuardianInbox>;
+  onGuardianRelaysChange?: (relays: string) => void;
+  onGuardianSignal?: (value: Pick<ReturnType<typeof guardianSignal>, "delegationStatusLabel" | "connectionTone">) => void;
   initialQuestionnaireId?: string;
   proxySetupSignal?: number;
   setupFocusTarget?: QuestionnaireSetupFocusTarget;
@@ -650,11 +635,7 @@ const DEFAULT_WORKER_CONTROL_RELAYS = normalizeRelaysRust([
   "wss://relay.damus.io",
   "wss://relay.primal.net",
 ]);
-const DEFAULT_WORKER_DM_RELAYS = normalizeRelaysRust([
-  "wss://vm-1734.lnvps.cloud/",
-  "wss://relay.nostr.net",
-  "wss://relay.primal.net",
-]);
+const DEFAULT_WORKER_DM_RELAYS = normalizeRelaysRust(DEFAULT_NOSTR_DM_RELAYS);
 const WORKER_DM_REJECTING_RELAYS = new Set([
   "wss://relay.nostr.info",
   "wss://nip17.com",
@@ -1219,6 +1200,7 @@ const WORKER_LAUNCHER_TARGET_OPTIONS: Array<{ key: WorkerLauncherTargetKey; labe
 ];
 const WORKER_DEFAULT_RUST_LOG = "info,auditable_voting_worker=debug,nostr_relay_pool=info,nostr_sdk=info,nostr=info,tungstenite=info,tokio_tungstenite=info";
 const WORKER_DEFAULT_POLL_SECONDS = "5";
+const WORKER_HEARTBEAT_SECONDS = "10";
 const WORKER_MINIMUM_VERSION = "0.1.52";
 const WORKER_RELEASE_DOWNLOAD_URL = "https://github.com/tidley/auditable-voting/releases/latest/download/auditable-voting-worker-linux-x64.tar.gz";
 const WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS = 2 * 60 * 1000;
@@ -1228,12 +1210,13 @@ function buildWorkerDirectCommand(input: {
   coordinatorNpub: string;
   workerNsec: string;
   workerRelays: string;
+  dmRelays: string[];
 }) {
   const coordinatorNpub = input.coordinatorNpub.trim() || "npub1...";
   const workerNsec = input.workerNsec.trim() || "nsec1...";
   const workerNpub = deriveWorkerNpubFromNsec(workerNsec) || "npub1worker";
   const workerRelays = sanitizeWorkerRelays(input.workerRelays).join(",");
-  const workerDmRelays = deriveWorkerDmRelays(input.workerRelays).join(",");
+  const workerDmRelays = input.dmRelays.join(",");
 
   if (input.target.shell === "powershell") {
     const legacyBinaryFilename = input.target.legacyBinaryFilename?.trim();
@@ -1246,6 +1229,7 @@ function buildWorkerDirectCommand(input: {
       `$env:COORDINATOR_NPUB='${escapeForPowerShellSingleQuotedString(coordinatorNpub)}'`,
       `$env:WORKER_RELAYS='${escapeForPowerShellSingleQuotedString(workerRelays)}'`,
       `$env:WORKER_DM_RELAYS='${escapeForPowerShellSingleQuotedString(workerDmRelays)}'`,
+      `$env:WORKER_HEARTBEAT_SECONDS='${WORKER_HEARTBEAT_SECONDS}'`,
       `$env:WORKER_POLL_SECONDS='${WORKER_DEFAULT_POLL_SECONDS}'`,
       `if ($env:AUDITABLE_VOTING_WORKER_STATE_DIR) { $env:WORKER_STATE_DIR=$env:AUDITABLE_VOTING_WORKER_STATE_DIR } else { $env:WORKER_STATE_DIR='.worker-state\\${escapeForPowerShellSingleQuotedString(coordinatorNpub)}\\${escapeForPowerShellSingleQuotedString(workerNpub)}' }`,
       "New-Item -ItemType Directory -Force -Path $env:WORKER_STATE_DIR | Out-Null",
@@ -1270,7 +1254,7 @@ function buildWorkerDirectCommand(input: {
       `  throw \"Audit proxy version $ParsedVersion is below minimum $RequiredVersion. Download the latest release from ${WORKER_RELEASE_DOWNLOAD_URL} before continuing.\"`,
       "}",
       "",
-      'Write-Host "Audit proxy version: $ParsedVersion"',
+      'Write-Host "Starting Guardian $ParsedVersion. Keep this running. Check setup in the Guardian tab."',
       "& $ExecutablePath",
     ].join("\n");
   }
@@ -1286,40 +1270,46 @@ function buildWorkerDirectCommand(input: {
   const escapedWorkerRelays = escapeForDoubleQuotedBash(workerRelays);
   const escapedWorkerDmRelays = escapeForDoubleQuotedBash(workerDmRelays);
   return [
-    "start_auditable_voting_proxy() {",
-    `  curl -L --fail "${escapeForDoubleQuotedBash(input.target.assetUrl)}" -o "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || return 1`,
-    `  tar -xzf "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || return 1`,
-    `  chmod +x "./${escapedBinaryFilename}" || true`,
-    legacyBinaryFilename ? `  if [ -e "./${escapedLegacyBinaryFilename}" ]; then chmod +x "./${escapedLegacyBinaryFilename}"; fi` : "",
+    "(",
+    "  umask 077",
+    '  if [ -n "${AUDITABLE_VOTING_WORKER_BINARY:-}" ]; then',
+    '    AUDIT_PROXY_BINARY="$AUDITABLE_VOTING_WORKER_BINARY"',
+    '    if [ ! -x "$AUDIT_PROXY_BINARY" ]; then echo "Guardian binary not executable." >&2; exit 1; fi',
+    '  else',
+    `    curl -L --fail "${escapeForDoubleQuotedBash(input.target.assetUrl)}" -o "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || exit 1`,
+    `    tar -xzf "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || exit 1`,
+    `    chmod +x "./${escapedBinaryFilename}" || true`,
+    legacyBinaryFilename ? `    if [ -e "./${escapedLegacyBinaryFilename}" ]; then chmod +x "./${escapedLegacyBinaryFilename}"; fi` : "",
     "",
-    `  if [ -x "./${escapedBinaryFilename}" ]; then`,
-    `    AUDIT_PROXY_BINARY="./${escapedBinaryFilename}"`,
+    `    if [ -x "./${escapedBinaryFilename}" ]; then`,
+    `      AUDIT_PROXY_BINARY="./${escapedBinaryFilename}"`,
     ...(legacyBinaryFilename
       ? [
-          `  elif [ -x "./${escapedLegacyBinaryFilename}" ]; then`,
-          `    AUDIT_PROXY_BINARY="./${escapedLegacyBinaryFilename}"`,
+          `    elif [ -x "./${escapedLegacyBinaryFilename}" ]; then`,
+          `      AUDIT_PROXY_BINARY="./${escapedLegacyBinaryFilename}"`,
         ]
       : []),
-    "  else",
-    "    echo 'Audit proxy executable not found after extraction.' >&2",
-    "    return 1",
-    "  fi",
+    "    else",
+    "      echo 'Audit proxy executable not found after extraction.' >&2",
+    "      exit 1",
+    "    fi",
     "",
+    '  fi',
     `  WORKER_MINIMUM_VERSION="${WORKER_MINIMUM_VERSION}"`,
-    '  WORKER_VERSION="$("$AUDIT_PROXY_BINARY" --version | awk \'{print $2}\')" || return 1',
+    '  WORKER_VERSION="$("$AUDIT_PROXY_BINARY" --version | awk \'{print $2}\')" || exit 1',
     "  if [ -z \"$WORKER_VERSION\" ]; then",
     '    echo "Unable to determine audit proxy version." >&2',
-    "    return 1",
+    "    exit 1",
     "  fi",
     "  if ! echo \"$WORKER_VERSION\" | grep -Eq \"^[0-9]+\\.[0-9]+\\.[0-9]+$\"; then",
     '    echo "Unexpected audit proxy version format: $WORKER_VERSION" >&2',
-    "    return 1",
+    "    exit 1",
     "  fi",
     '  WORKER_VERSION_VALUE="$(echo "$WORKER_VERSION" | awk -F. \'{printf "%d%03d%03d", $1, $2, $3}\')"',
     '  WORKER_MINIMUM_VERSION_VALUE="$(echo "$WORKER_MINIMUM_VERSION" | awk -F. \'{printf "%d%03d%03d", $1, $2, $3}\')"',
     "  if [ \"$WORKER_VERSION_VALUE\" -lt \"$WORKER_MINIMUM_VERSION_VALUE\" ]; then",
     `    echo "Audit proxy version $WORKER_VERSION is below minimum $WORKER_MINIMUM_VERSION. Download the latest release from ${WORKER_RELEASE_DOWNLOAD_URL} before continuing." >&2`,
-    "    return 1",
+    "    exit 1",
     "  fi",
     "",
     `  export RUST_LOG="${WORKER_DEFAULT_RUST_LOG}"`,
@@ -1327,14 +1317,14 @@ function buildWorkerDirectCommand(input: {
     `  export COORDINATOR_NPUB="${escapedCoordinatorNpub}"`,
     `  export WORKER_RELAYS="${escapedWorkerRelays}"`,
     `  export WORKER_DM_RELAYS="${escapedWorkerDmRelays}"`,
+    `  export WORKER_HEARTBEAT_SECONDS="${WORKER_HEARTBEAT_SECONDS}"`,
     `  export WORKER_POLL_SECONDS="${WORKER_DEFAULT_POLL_SECONDS}"`,
     `  export WORKER_STATE_DIR="\${AUDITABLE_VOTING_WORKER_STATE_DIR:-./.worker-state/${escapedCoordinatorNpub}/${escapedWorkerNpub}}"`,
-    '  mkdir -p "$WORKER_STATE_DIR" || return 1',
-    '  echo "Audit proxy version: $WORKER_VERSION"',
-    '  echo "Starting audit proxy..."',
+    '  mkdir -p "$WORKER_STATE_DIR" || exit 1',
+    '  echo "Guardian version: $WORKER_VERSION"',
+    '  echo "Starting Guardian. Keep this running. Check setup in the Guardian tab."',
     '  "$AUDIT_PROXY_BINARY"',
-    "}",
-    "start_auditable_voting_proxy",
+    ")",
   ].join("\n");
 }
 
@@ -1725,6 +1715,119 @@ function comparableDefinitionDraftShape(definition: QuestionnaireDefinition) {
   };
 }
 
+// Keep the authenticated inbox alive across organiser tabs. Standalone panels
+// (including the embedded editor) can still own their subscription.
+export function useGuardianInbox(coordinatorNpub: string, coordinatorNsec: string, listenForGuardian: boolean, delegatedWorkerControlRelays: string) {
+  const [availableWorkerStatuses, setAvailableWorkerStatuses] = useState<WorkerStatusSnapshot[]>([]);
+  const [workerStatusNotice, setWorkerStatusNotice] = useState<"" | "guardianSigner" | "guardianInterrupted" | "guardianCopyFailed">("");
+  useEffect(() => {
+    const nsec = coordinatorNsec.trim();
+    const coordinatorNpubTrimmed = coordinatorNpub.trim();
+    if (!coordinatorNpubTrimmed) {
+      setAvailableWorkerStatuses([]);
+      setWorkerStatusNotice("");
+      return;
+    }
+    const signer = nsec ? null : createSignerService();
+    if (!nsec && !signer?.nip44Decrypt) {
+      setAvailableWorkerStatuses([]);
+      setWorkerStatusNotice("guardianSigner");
+      return;
+    }
+    setWorkerStatusNotice("");
+    setAvailableWorkerStatuses((previous) => previous.filter((item) => item.coordinatorNpub === coordinatorNpubTrimmed));
+    let cancelled = false;
+    const merge = (snapshots: WorkerStatusSnapshot[]) => {
+      if (cancelled || !snapshots.length) return;
+      const receivedAt = Date.now();
+      setAvailableWorkerStatuses((current) => {
+        const latest = new Map(current.map((status) => [status.workerNpub, status]));
+        let changed = false;
+        for (const snapshot of snapshots) {
+          const time = Date.parse(snapshot.heartbeatAt);
+          if (snapshot.coordinatorNpub !== coordinatorNpubTrimmed || !Number.isFinite(time)
+            || time > receivedAt) continue;
+          const previous = latest.get(snapshot.workerNpub);
+          if (previous && Date.parse(previous.heartbeatAt) >= time) continue;
+          latest.set(snapshot.workerNpub, snapshot);
+          changed = true;
+        }
+        return changed ? [...latest.values()].sort((a, b) => Date.parse(b.heartbeatAt) - Date.parse(a.heartbeatAt)) : current;
+      });
+    };
+    // Subscribe first. A slow history read must never replace a newer live heartbeat.
+    const inbox = { coordinatorNpub: coordinatorNpubTrimmed, relays: deriveWorkerDmRelays(delegatedWorkerControlRelays) };
+    const close = listenForGuardian ? subscribeOptionAWorkerStatusDms({
+      ...inbox, ...(nsec ? { nsec } : { signer: signer! }),
+      onSnapshot: (snapshot) => {
+        if (!cancelled) setWorkerStatusNotice("");
+        merge([snapshot]);
+      },
+      onError: () => {
+        if (!cancelled) setWorkerStatusNotice("guardianInterrupted");
+      },
+    }) : undefined;
+    const history = { ...inbox, limit: 150, since: Math.floor(Date.now() / 1000) - 2 * 24 * 60 * 60 };
+    void (nsec ? fetchOptionAWorkerStatusDmsWithNsec({ ...history, nsec })
+      : fetchOptionAWorkerStatusDms({ ...history, signer: signer! })).then(merge).catch(() => undefined);
+    return () => {
+      cancelled = true;
+      close?.();
+    };
+  }, [coordinatorNpub, coordinatorNsec, delegatedWorkerControlRelays, listenForGuardian]);
+  return { availableWorkerStatuses, workerStatusNotice, setWorkerStatusNotice };
+}
+
+export function guardianSignal(input: {
+  coordinatorNpub: string;
+  questionnaireId: string;
+  delegatedWorkerNpub: string;
+  selectedWorkerStatus?: WorkerStatusSnapshot | null;
+  workerStatusNow: number;
+  activeWorkerDelegation: WorkerDelegationCertificate | null;
+  lastWorkerRevocationState?: WorkerDelegationState | null;
+  configuringGuardian?: boolean;
+  guardianFailed?: boolean;
+  quickStartAt?: number | null;
+}) {
+  const { coordinatorNpub, questionnaireId, delegatedWorkerNpub, selectedWorkerStatus, workerStatusNow,
+    activeWorkerDelegation, lastWorkerRevocationState, configuringGuardian, guardianFailed, quickStartAt } = input;
+  const heartbeatMs = Date.parse(selectedWorkerStatus?.heartbeatAt ?? "");
+  const guardianOnline = Number.isFinite(heartbeatMs)
+    && selectedWorkerStatus?.coordinatorNpub === coordinatorNpub
+    && selectedWorkerStatus.workerNpub === delegatedWorkerNpub
+    && workerStatusNow - heartbeatMs <= WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS;
+  function guardianConnection() {
+    if (configuringGuardian) return "Sending configuration…";
+    if (guardianFailed) return "Setup failed";
+    if (quickStartAt && !(heartbeatMs > quickStartAt)) return "Waiting for Guardian…";
+    if (lastWorkerRevocationState === "revoked") return "Revoked";
+    const active = activeWorkerDelegation;
+    if (!active || active.coordinatorNpub !== coordinatorNpub || active.workerNpub !== delegatedWorkerNpub || active.electionId !== questionnaireId.trim()) {
+      return guardianOnline ? "Guardian online" : "Not connected";
+    }
+    if (Date.parse(active.expiresAt) <= workerStatusNow) return "Expired";
+    if (lastWorkerRevocationState === "pending_activation") return "Setup incomplete";
+    if (!guardianOnline) return "Waiting for Guardian…";
+    if (selectedWorkerStatus?.activeElectionId === active.electionId
+      && selectedWorkerStatus.delegationId === active.delegationId
+      && selectedWorkerStatus.delegationState === "active" && selectedWorkerStatus.state === "active") {
+      return "Active";
+    }
+    // Released Guardians report online, not active, until the round has work.
+    if (selectedWorkerStatus?.state === "online" && !selectedWorkerStatus.activeElectionId
+      && loadStoredWorkerDelegation(active.electionId)?.lastConfigSyncKey) return "Configuration sent";
+    return "Waiting for round confirmation…";
+  }
+  const delegationStatusLabel = guardianConnection();
+  const connectionTone = delegationStatusLabel === "Active" ? "active"
+    : delegationStatusLabel === "Configuration sent" ? "sent"
+    : delegationStatusLabel === "Not connected" ? "idle"
+    : ["Setup failed", "Setup incomplete", "Revoked", "Expired"].includes(delegationStatusLabel) ? "error"
+    : "pending";
+  return { connectionTone, delegationStatusLabel, heartbeatMs, guardianOnline } as const;
+}
+
 export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordinatorPanelProps) {
   const { locale } = useLocaleSafe();
   const t = useTSafe();
@@ -1838,8 +1941,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
   );
   const [activeWorkerDelegation, setActiveWorkerDelegation] = useState<WorkerDelegationCertificate | null>(null);
   const [lastWorkerRevocationState, setLastWorkerRevocationState] = useState<WorkerDelegationState | null>(null);
-  const [availableWorkerStatuses, setAvailableWorkerStatuses] = useState<WorkerStatusSnapshot[]>([]);
-  const [workerStatusNotice, setWorkerStatusNotice] = useState("");
+
   const [workerStatusNow, setWorkerStatusNow] = useState(() => Date.now());
   useEffect(() => {
     const intervalId = window.setInterval(() => setWorkerStatusNow(Date.now()), 1000);
@@ -1850,15 +1952,23 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     if (!Number.isFinite(timestamp)) {
       return fallback;
     }
-    const ageSeconds = Math.max(0, Math.floor((workerStatusNow - timestamp) / 1000));
-    const relative = ageSeconds < 60 ? `${ageSeconds}s ago` : `${Math.floor(ageSeconds / 60)}m ago`;
-    return `${new Date(timestamp).toLocaleString()} · ${relative}`;
+    return new Date(timestamp).toLocaleString(locale);
   };
   const autoConfirmWorkerKeyRef = useRef<string | null>(null);
   const autoConfirmWorkerInFlightRef = useRef(false);
+  const [guardianFailed, setGuardianFailed] = useState(false);
+  const [configuringGuardian, setConfiguringGuardian] = useState(false);
+  const [quickStart, setQuickStart] = useState<{ target: string; copiedAt: number } | null>(null);
+  const [coordinatorNpub, setCoordinatorNpub] = useState("");
+  const guardianTarget = `${coordinatorNpub}:${questionnaireId}:${delegatedWorkerNpub}`;
+  const quickStartAt = quickStart?.target === guardianTarget ? quickStart.copiedAt : null;
+  useEffect(() => {
+    setQuickStart(null);
+    setGuardianFailed(false);
+    autoConfirmWorkerKeyRef.current = null;
+  }, [guardianTarget]);
   const { isCopied: isCopyLabelActive, showCopied: showCopyLabel } = useTransientCopiedLabel();
   const [coordinatorNsec, setCoordinatorNsec] = useState("");
-  const [coordinatorNpub, setCoordinatorNpub] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [isCloseAndPublishInFlight, setIsCloseAndPublishInFlight] = useState(false);
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
@@ -1952,6 +2062,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     setLatestAcceptedCount(0);
     setLatestRejectedCount(0);
     setLatestAcceptedResponses([]);
+    setLatestProvisionalResponses([]);
     setLastResponseSeenEventId(null);
     setLastResponseRejectReason(null);
     setLatestResultAcceptedCount(null);
@@ -2126,8 +2237,9 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     setGeneratedWorkerCoordinatorNpub(owner);
     // Prepare the worker credentials but do not force Guardian mode. The
     // coordinator may deliberately stay on Browser only.
-    setDelegatedWorkerNpub(credentials.npub);
-  }, [coordinatorNpub, generatedWorkerCoordinatorNpub, generatedWorkerNpub, generatedWorkerNsec, isProxyBuildPage]);
+    const saved = loadStoredWorkerDelegation(questionnaireId)?.activeDelegation;
+    setDelegatedWorkerNpub(saved?.coordinatorNpub === owner ? saved.workerNpub : credentials.npub);
+  }, [coordinatorNpub, generatedWorkerCoordinatorNpub, generatedWorkerNpub, generatedWorkerNsec, isProxyBuildPage, questionnaireId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2173,6 +2285,9 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
       if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
         setLastWorkerRevocationState("expired");
         props.onWorkerDelegationChange?.(null);
+      } else if (stored?.publicationPending) {
+        setLastWorkerRevocationState("pending_activation");
+        props.onWorkerDelegationChange?.(null);
       } else if (stored?.mode === "delegated_worker" && storedDelegation) {
         setLastWorkerRevocationState("active");
         props.onWorkerDelegationChange?.(storedDelegation);
@@ -2206,71 +2321,12 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     }
   }, [isProxyBuildPage, questionnaireId]);
 
+  const localInbox = useGuardianInbox(props.guardianInbox ? "" : coordinatorNpub, coordinatorNsec,
+    isProxyBuildPage || delegationMode === "delegated_worker", delegatedWorkerControlRelays);
+  const { availableWorkerStatuses, workerStatusNotice, setWorkerStatusNotice } = props.guardianInbox ?? localInbox;
   useEffect(() => {
-    const nsec = coordinatorNsec.trim();
-    const coordinatorNpubTrimmed = coordinatorNpub.trim();
-    if (!coordinatorNpubTrimmed) {
-      setAvailableWorkerStatuses([]);
-      setWorkerStatusNotice("");
-      return;
-    }
-    const signer = nsec ? null : createSignerService();
-    if (!nsec && !signer?.nip44Decrypt) {
-      setAvailableWorkerStatuses([]);
-      setWorkerStatusNotice(
-        "This signer cannot decrypt Guardian heartbeat messages (no NIP-44 support). Use Browser only, or sign in with a local nsec to verify the Guardian.",
-      );
-      return;
-    }
-    setWorkerStatusNotice("");
-    let cancelled = false;
-    const refreshStatuses = async () => {
-      try {
-        const snapshots = nsec
-          ? await fetchOptionAWorkerStatusDmsWithNsec({
-            nsec,
-            coordinatorNpub: coordinatorNpubTrimmed,
-            limit: 150,
-            since: Math.floor(Date.now() / 1000) - (24 * 60 * 60),
-          })
-          : await fetchOptionAWorkerStatusDms({
-            signer: signer as NonNullable<typeof signer>,
-            coordinatorNpub: coordinatorNpubTrimmed,
-            limit: 150,
-            since: Math.floor(Date.now() / 1000) - (24 * 60 * 60),
-          });
-        if (cancelled) {
-          return;
-        }
-        const latestByWorker = new Map<string, WorkerStatusSnapshot>();
-        for (const snapshot of snapshots) {
-          const existing = latestByWorker.get(snapshot.workerNpub);
-          if (!existing) {
-            latestByWorker.set(snapshot.workerNpub, snapshot);
-            continue;
-          }
-          if (Date.parse(snapshot.heartbeatAt) > Date.parse(existing.heartbeatAt)) {
-            latestByWorker.set(snapshot.workerNpub, snapshot);
-          }
-        }
-        setAvailableWorkerStatuses(
-          [...latestByWorker.values()].sort((left, right) => Date.parse(right.heartbeatAt) - Date.parse(left.heartbeatAt)),
-        );
-      } catch {
-        if (!cancelled) {
-          setAvailableWorkerStatuses((current) => current);
-        }
-      }
-    };
-    void refreshStatuses();
-    const intervalId = window.setInterval(() => {
-      void refreshStatuses();
-    }, 25_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-    };
-  }, [coordinatorNpub, coordinatorNsec]);
+    props.onGuardianRelaysChange?.(delegatedWorkerControlRelays);
+  }, [props.onGuardianRelaysChange, delegatedWorkerControlRelays]);
 
   useEffect(() => {
     const privateWorker = activePublishedDefinition?.privateWorker;
@@ -2493,8 +2549,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
         }))
         .filter((entry): entry is QuestionnaireAcceptedResponse => Boolean(entry));
       const accepted = mergeAcceptedResponsesForCoordinator([...acceptedFromSubmissions, ...acceptedFromSummary]);
-      setLatestAcceptedCount((current) => Math.max(
-        current,
+      setLatestAcceptedCount(Math.max(
         admissions.accepted.length,
         accepted.length,
         resultSummary?.acceptedResponseCount ?? 0,
@@ -2503,7 +2558,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
         admissions.rejected.length,
         resultSummary?.rejectedResponseCount ?? 0,
       ));
-      setLatestAcceptedResponses((current) => mergeAcceptedResponsesForCoordinator([...current, ...accepted]));
+      setLatestAcceptedResponses(accepted);
       setLastResponseRejectReason(admissions.rejected.at(-1)?.rejectionReason ?? null);
     } else if (definition && coordinatorNsec.trim()) {
       const processed = processQuestionnaireResponses({
@@ -2616,7 +2671,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
         responseEvents: responseFetch.events,
         publicResponseEntries: publicResponseFetch,
         provisionalResponseEntries: provisionalResponseFetch,
-        publicDecisionEntries: publicDecisionFetch,
+        publicDecisionEntries: await decisionFilter()(publicDecisionFetch, id, coordinatorNpub, questionnaireRelayPublishHints),
         proofVerdicts,
         resultEvents: resultFetch.events,
         diagnostics: {
@@ -2629,7 +2684,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     } catch {
       setStatus("Refresh failed.");
     }
-  }, [applyQuestionnaireSnapshot, questionnaireId, questionnaireRelayPublishHints]);
+  }, [applyQuestionnaireSnapshot, coordinatorNpub, questionnaireId, questionnaireRelayPublishHints]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2810,8 +2865,8 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     if (selectedId && availableQuestionnaireIds.includes(selectedId)) {
       return;
     }
-    setQuestionnaireId(availableQuestionnaireIds[0]);
-  }, [availableQuestionnaireIds, questionnaireId, view]);
+    selectDraftQuestionnaireId(availableQuestionnaireIds[0]);
+  }, [availableQuestionnaireIds, questionnaireId, selectDraftQuestionnaireId, view]);
 
   useEffect(() => {
     const id = questionnaireId.trim();
@@ -2826,21 +2881,32 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     const publicResponseById = new Map<string, QuestionnaireBlindResponseEntry>();
     const provisionalResponseById = new Map<string, QuestionnaireProvisionalResponseEntry>();
     const publicDecisionById = new Map<string, QuestionnaireSubmissionDecisionEntry>();
+    const authorisedDecisions = decisionFilter();
     const resultById = new Map<string, NostrEvent>();
-    const applyFromMaps = () => {
-      if (cancelled) {
-        return;
-      }
+    let diagnostics: Parameters<typeof applyQuestionnaireSnapshot>[0]["diagnostics"];
+    const batch = resultBatch(async () => {
+      const definitionEvents = [...definitionById.values()];
+      const definition = selectLatestQuestionnaireDefinition(definitionEvents);
+      if (!definition) return;
+      const publicResponseEntries = [...publicResponseById.values()];
+      const proofVerdicts = await verifyQuestionnaireBlindResponseProofVerdicts({
+        entries: publicResponseEntries,
+        publicKey: definition.blindSigningPublicKey ?? null,
+      });
+      const decisions = await authorisedDecisions([...publicDecisionById.values()], id, coordinatorNpub, questionnaireRelayPublishHints);
+      if (cancelled) return;
       applyQuestionnaireSnapshot({
-        definitionEvents: [...definitionById.values()],
+        definitionEvents,
         stateEvents: [...stateById.values()],
         responseEvents: [...responseById.values()],
-        publicResponseEntries: [...publicResponseById.values()],
+        publicResponseEntries,
+        proofVerdicts,
         provisionalResponseEntries: [...provisionalResponseById.values()],
-        publicDecisionEntries: [...publicDecisionById.values()],
+        publicDecisionEntries: decisions,
         resultEvents: [...resultById.values()],
+        diagnostics,
       });
-    };
+    }, () => setStatus("Refresh failed."));
 
     const loadInitialBackfill = async () => {
       const responseFetchLimit = calculateCoordinatorResponseFetchLimit();
@@ -2916,13 +2982,6 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
       if (cancelled) {
         return;
       }
-      definitionById.clear();
-      stateById.clear();
-      responseById.clear();
-      publicResponseById.clear();
-      provisionalResponseById.clear();
-      publicDecisionById.clear();
-      resultById.clear();
       for (const event of definitionFetch.events) {
         definitionById.set(event.id, event);
       }
@@ -2932,50 +2991,32 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
       for (const event of responseFetch.events) {
         responseById.set(event.id, event);
       }
-      for (const entry of publicResponseFetch) {
-        publicResponseById.set(entry.event.id, entry);
-      }
-      for (const entry of provisionalResponseFetch) {
-        provisionalResponseById.set(entry.event.id, entry);
-      }
-      for (const entry of publicDecisionFetch) {
-        publicDecisionById.set(entry.event.id, entry);
-      }
+      mergeEvents(publicResponseById, publicResponseFetch);
+      mergeEvents(provisionalResponseById, provisionalResponseFetch);
+      mergeEvents(publicDecisionById, publicDecisionFetch);
       for (const event of resultFetch.events) {
         resultById.set(event.id, event);
       }
-      const latestDefinitionForVerification = [...definitionFetch.events]
-        .map((event) => ({ event, definition: parseQuestionnaireDefinitionEvent(event) }))
-        .filter((entry) => entry.definition?.questionnaireId === id)
-        .sort((left, right) => Number(right.event.created_at ?? right.definition?.createdAt ?? 0) - Number(left.event.created_at ?? left.definition?.createdAt ?? 0))[0]
-        ?.definition ?? null;
-      const proofVerdicts = await verifyQuestionnaireBlindResponseProofVerdicts({
-        entries: publicResponseFetch,
-        publicKey: latestDefinitionForVerification?.blindSigningPublicKey ?? null,
-      });
-      applyQuestionnaireSnapshot({
-        definitionEvents: definitionFetch.events,
-        stateEvents: stateFetch.events,
-        responseEvents: responseFetch.events,
-        publicResponseEntries: publicResponseFetch,
-        provisionalResponseEntries: provisionalResponseFetch,
-        publicDecisionEntries: publicDecisionFetch,
-        proofVerdicts,
-        resultEvents: resultFetch.events,
-        diagnostics: {
-          definition: definitionFetch.diagnostics,
-          state: stateFetch.diagnostics,
-          response: responseFetch.diagnostics,
-          result: resultFetch.diagnostics,
-        },
-      });
+      diagnostics = {
+        definition: definitionFetch.diagnostics,
+        state: stateFetch.diagnostics,
+        response: responseFetch.diagnostics,
+        result: resultFetch.diagnostics,
+      };
+      batch.schedule();
     };
 
-    void loadInitialBackfill().catch(() => {
-      if (!cancelled) {
-        setStatus("Refresh failed.");
-      }
-    });
+    let recovering = false;
+    const recover = () => {
+      if (recovering || document.visibilityState === "hidden") return;
+      recovering = true;
+      void loadInitialBackfill().catch(() => {
+        if (!cancelled) setStatus("Refresh failed.");
+      }).finally(() => { recovering = false; });
+    };
+    recover();
+    const recoveryTimer = window.setInterval(recover, 60_000);
+    document.addEventListener("visibilitychange", recover);
 
     const unsubscribe = subscribeQuestionnaireEventKinds({
       questionnaireId: id,
@@ -3019,28 +3060,29 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
       },
       relays: questionnaireRelayPublishHints,
       readRelayLimit: 8,
-      limit: calculateCoordinatorResponseFetchLimit(),
+      limit: 50,
+      since: Math.floor(Date.now() / 1000),
       onEvent: (event) => {
         if (event.kind === QUESTIONNAIRE_DEFINITION_KIND) {
           definitionById.set(event.id, event);
-          applyFromMaps();
+          batch.schedule();
           return;
         }
         if (event.kind === QUESTIONNAIRE_STATE_KIND) {
           stateById.set(event.id, event);
-          applyFromMaps();
+          batch.schedule();
           return;
         }
         if (event.kind === QUESTIONNAIRE_RESPONSE_PRIVATE_KIND) {
           responseById.set(event.id, event);
-          applyFromMaps();
+          batch.schedule();
           return;
         }
         if (event.kind === QUESTIONNAIRE_RESPONSE_BLIND_KIND) {
           const response = parseQuestionnaireBlindResponseEvent(event.content);
-          if (response) {
+          if (response && isAuthenticBlindResponseEvent(event, response)) {
             publicResponseById.set(event.id, { event, response });
-            applyFromMaps();
+            batch.schedule();
           }
           return;
         }
@@ -3048,7 +3090,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
           const response = parseQuestionnaireProvisionalResponseEvent(event.content);
           if (response) {
             provisionalResponseById.set(event.id, { event, response });
-            applyFromMaps();
+            batch.schedule();
           }
           return;
         }
@@ -3056,13 +3098,13 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
           const decision = parseQuestionnaireSubmissionDecisionEvent(event.content);
           if (decision) {
             publicDecisionById.set(event.id, { event, decision });
-            applyFromMaps();
+            batch.schedule();
           }
           return;
         }
         if (event.kind === QUESTIONNAIRE_RESULT_SUMMARY_KIND) {
           resultById.set(event.id, event);
-          applyFromMaps();
+          batch.schedule();
         }
       },
       onError: () => undefined,
@@ -3070,9 +3112,12 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
 
     return () => {
       cancelled = true;
+      window.clearInterval(recoveryTimer);
+      document.removeEventListener("visibilitychange", recover);
+      batch.close();
       unsubscribe();
     };
-  }, [applyQuestionnaireSnapshot, questionnaireId, questionnaireRelayPublishHints]);
+  }, [applyQuestionnaireSnapshot, coordinatorNpub, questionnaireId, questionnaireRelayPublishHints]);
 
   useEffect(() => {
     const draftQuestionnaireId = questionnaireId.trim();
@@ -3535,57 +3580,43 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     return availableWorkerStatuses.find((entry) => entry.workerNpub === workerNpub) ?? null;
   }, [availableWorkerStatuses, delegatedWorkerNpub]);
 
+  const { connectionTone, delegationStatusLabel, heartbeatMs, guardianOnline } = guardianSignal({
+    coordinatorNpub, questionnaireId, delegatedWorkerNpub, selectedWorkerStatus, workerStatusNow,
+    activeWorkerDelegation, lastWorkerRevocationState, configuringGuardian, guardianFailed, quickStartAt,
+  });
+  const guardianConfigured = connectionTone === "active" || connectionTone === "sent";
+  const awaitingQuickStart = quickStartAt !== null && workerStatusNow - quickStartAt <= 30000;
+  const [showGuardianKey, setShowGuardianKey] = useState(false);
+  useEffect(() => setShowGuardianKey(false), [guardianTarget, generatedWorkerNsec]);
+  useEffect(() => {
+    if (!showGuardianKey) return;
+    const timer = window.setTimeout(() => setShowGuardianKey(false), 30000);
+    return () => window.clearTimeout(timer);
+  }, [showGuardianKey]);
+  const paperWarning = selectedWorkerStatus?.workerVersion === "0.1.52"
+    ? t("guardianPaperWarning") : null;
   useEffect(() => {
     const summaryIssuerNpub = loadElectionSummary(questionnaireId)?.issueBlindTokensWorker?.workerNpub ?? null;
     props.onIssuerStatusChange?.({
       mode: delegationMode,
       workerNpub: activeWorkerDelegation?.workerNpub ?? selectedWorkerStatus?.workerNpub ?? null,
       heartbeatAt: selectedWorkerStatus?.heartbeatAt ?? null,
-      delegationId: activeWorkerDelegation?.delegationId ?? null,
+      delegationId: delegationStatusLabel === "Active" || delegationStatusLabel === "Configuration sent"
+        ? activeWorkerDelegation?.delegationId ?? null : null,
+      roundConfirmed: delegationStatusLabel === "Active",
       summaryIssuerNpub,
     });
   }, [
     activeWorkerDelegation,
     delegationMode,
+    delegationStatusLabel,
     props.onIssuerStatusChange,
     questionnaireId,
     selectedWorkerStatus,
   ]);
-  const delegationStatusLabel = useMemo(() => {
-    if (lastWorkerRevocationState === "revoked") {
-      return "Revoked";
-    }
-    const active = activeWorkerDelegation;
-    if (!active) {
-      return "None";
-    }
-    const expiresAtMs = Date.parse(active.expiresAt);
-    if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
-      return "Expired";
-    }
-    const heartbeatMs = Date.parse(selectedWorkerStatus?.heartbeatAt ?? "");
-    const workerHeartbeatIsFresh = Number.isFinite(heartbeatMs)
-      && Date.now() - heartbeatMs <= WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS;
-    const workerMatchesDelegation = normaliseWorkerNpub(selectedWorkerStatus?.workerNpub ?? "")
-      === normaliseWorkerNpub(active.workerNpub);
-    const storedWorkerDelegation = loadStoredWorkerDelegation(questionnaireId.trim());
-    const workerConfigurationDelivered = storedWorkerDelegation?.activeDelegation?.delegationId === active.delegationId
-      && Boolean(storedWorkerDelegation.lastConfigSyncKey);
-    if (workerMatchesDelegation && workerHeartbeatIsFresh && (
-      selectedWorkerStatus?.delegationId === active.delegationId
-      || selectedWorkerStatus?.delegationState === "active"
-      || !selectedWorkerStatus?.delegationId
-    )) {
-      return "Active";
-    }
-    if (workerConfigurationDelivered) {
-      return "Configured";
-    }
-    return "Pending activation";
-  }, [activeWorkerDelegation, lastWorkerRevocationState, questionnaireId, selectedWorkerStatus]);
   useEffect(() => {
-    props.onWorkerActiveChange?.(delegationStatusLabel === "Active");
-  }, [delegationStatusLabel, props.onWorkerActiveChange]);
+    props.onGuardianSignal?.({ delegationStatusLabel, connectionTone });
+  }, [delegationStatusLabel, connectionTone, props.onGuardianSignal]);
   const dashboardCoordinatorIdentity = useMemo(() => {
     const active = activeWorkerDelegation;
     if (active && lastWorkerRevocationState !== "revoked") {
@@ -3665,11 +3696,20 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     coordinatorNpub,
     workerNsec: generatedWorkerNsec,
     workerRelays: helperRelayList,
-  }), [coordinatorNpub, generatedWorkerNsec, helperRelayList, selectedWorkerLauncherTarget]);
+    dmRelays: deriveWorkerDmRelays(delegatedWorkerControlRelays),
+  }), [coordinatorNpub, delegatedWorkerControlRelays, generatedWorkerNsec, helperRelayList, selectedWorkerLauncherTarget]);
   async function copyWorkerCommand(value: string, key: string) {
     const copied = await tryWriteClipboard(value);
     if (copied) {
       showCopyLabel(key);
+      if (key === "worker-direct-command") {
+        autoConfirmWorkerKeyRef.current = null;
+        setGuardianFailed(false);
+        setWorkerStatusNotice("");
+        setQuickStart({ target: guardianTarget, copiedAt: Date.now() });
+      }
+    } else {
+      setWorkerStatusNotice("guardianCopyFailed");
     }
   }
   const lastParticipantCountPublishKeyRef = useRef("");
@@ -3689,7 +3729,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       if (selectedQuestionnaireSummaryState && selectedQuestionnaireSummaryState !== "draft") {
         return;
       }
-      storeCachedQuestionnaireDefinition(builtDefinition);
+      storeCachedQuestionnaireDefinition(builtDefinition, "draft");
     }
   }, [builtDefinition, publishValidation?.valid, publishedDefinition, selectedQuestionnaireSummaryState, view]);
   const canPublishDraft = Boolean(
@@ -3741,16 +3781,16 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     : false;
   const knownVoterCount = props.knownVoterCount ?? 0;
   const buildStateLabel = !publishedDefinition
-    ? "Draft"
+    ? t("statusDraft")
     : activeStateEvent?.state === "closed" && activeStateEvent.closedBy === "audit_proxy"
-      ? "Closed by audit proxy"
+      ? t("statusClosedByAuditProxy")
       : currentState === "results_published"
-        ? "Counted"
+        ? t("counted")
         : currentState === "closed"
-          ? "Ended"
+          ? t("ended")
           : currentState === "open"
-          ? "Open"
-          : "Draft";
+          ? t("open")
+          : t("statusDraft");
   const checklistDescriptionAdded = resolveLocalised(description, "en").trim().length > 0;
   const readinessItems = useMemo<QuestionnaireReadinessItem[]>(() => ([
     {
@@ -3820,12 +3860,14 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
   const questionnaireOptionLabel = (id: string) => {
     const selectedId = questionnaireId.trim();
     const selectedPublishedTitle = activePublishedDefinition?.questionnaireId === selectedId
-      ? resolveLocalised(activePublishedDefinition.title, "en").trim()
+      ? resolveLocalised(activePublishedDefinition.title, locale).trim()
       : "";
     const selectedDraftTitle = view === "build" && id === selectedId
-      ? resolveLocalised(title, "en").trim()
+      ? resolveLocalised(title, locale).trim()
       : "";
-    const availableTitle = availableQuestionnaireTitles[id]?.trim() ?? "";
+    const savedTitle = availableQuestionnaireTitles[id]?.trim() ?? "";
+    const availableTitle = id === selectedId && !selectedQuestionnaireIsKnownPublished && savedTitle === "Should the proposal pass?"
+      ? t("samplePrompt") : savedTitle;
     if (view === "build" && id === selectedId) {
       const liveBuildTitle = selectedQuestionnaireIsKnownPublished
         ? selectedPublishedTitle || availableTitle || selectedDraftTitle
@@ -4255,7 +4297,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         relaySuccessCount: result.successes,
       });
       if (result.successes > 0) {
-        storeCachedQuestionnaireDefinition(definitionToPublish);
+        storeCachedQuestionnaireDefinition(definitionToPublish, "published");
         upsertElectionSummary({
           electionId: definitionToPublish.questionnaireId,
           title: resolveLocalised(definitionToPublish.title, "en"),
@@ -4495,7 +4537,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         });
         const admissions = evaluateQuestionnaireBlindAdmissions({
           entries: publicResponses,
-          decisionEntries,
+          decisionEntries: await decisionFilter()(decisionEntries, definition.questionnaireId, coordinatorNpub, definition.questionnaireRelays),
           proofVerdicts,
           requireVerifiedProofs: true,
         });
@@ -4741,6 +4783,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     definitionEventIdOverride?: string | null;
     definitionHashOverride?: string | null;
     forceConfigSync?: boolean;
+    onSending?: () => void;
   }) {
     const electionId = questionnaireId.trim();
     const coordinatorNsecTrimmed = coordinatorNsec.trim();
@@ -4781,6 +4824,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     const existingActiveDelegationExpiresAtMs = Date.parse(existingActiveDelegation?.expiresAt ?? "");
     const canReuseActiveDelegation = Boolean(
       existingActiveDelegation
+      && existingActiveDelegation.coordinatorNpub === coordinatorNpubTrimmed
       && lastWorkerRevocationState !== "revoked"
       && (!Number.isFinite(existingActiveDelegationExpiresAtMs) || existingActiveDelegationExpiresAtMs > Date.now())
       && normaliseWorkerNpub(existingActiveDelegation.workerNpub) === workerNpub
@@ -4804,7 +4848,6 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           ) * 60 * 1000,
         ).toISOString(),
       });
-    setStatus("Preparing audit proxy configuration...");
     const justPublishedDefinition = options?.definitionOverride?.questionnaireId === electionId
       ? options.definitionOverride
       : null;
@@ -4842,6 +4885,9 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       })
       : null;
     if (workerDefinitionReference?.definitionEventId && workerDefinitionReference.definitionHash) {
+      if (workerConfigDefinition && (justPublishedDefinition || publishedDefinitionEntry)) {
+        storeCachedQuestionnaireDefinition(workerConfigDefinition, "published");
+      }
       storeCachedQuestionnaireDefinitionReference(workerDefinitionReference);
     }
     const summaryForWorkerConfig = loadElectionSummary(electionId);
@@ -4904,26 +4950,38 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       setStatus(`${options?.statusPrefix ? `${options.statusPrefix} ` : ""}Audit proxy configuration needs the published vote definition.`);
       return;
     }
-    setStatus(canReuseActiveDelegation ? "Synchronising audit proxy configuration..." : "Publishing audit proxy delegation...");
     try {
-      const dmResult = canReuseActiveDelegation ? null : await publishOptionAWorkerDelegationDm({
+      if (!canReuseActiveDelegation || options?.forceConfigSync) options?.onSending?.();
+      const dmResult = canReuseActiveDelegation && !options?.forceConfigSync ? null : await publishOptionAWorkerDelegationDm({
         signer: createSignerService(),
         recipientNpub: workerNpub,
         delegation,
         fallbackNsec: coordinatorNsecTrimmed,
         relays: workerDmRelays,
       });
+      if (dmResult?.successes === 0) throw new Error("No relay accepted the Guardian delegation.");
+      const stillCurrent = () => {
+        const current = loadStoredWorkerDelegation(electionId);
+        if (current?.activeDelegation?.delegationId !== delegation.delegationId || current.lastRevocation?.delegationId === delegation.delegationId) {
+          throw new Error("Guardian selection changed. Check this round before retrying.");
+        }
+        return current;
+      };
+      const needsPublication = !canReuseActiveDelegation || loadStoredWorkerDelegation(electionId)?.publicationPending;
       const storedDelegation = upsertStoredWorkerDelegation({
         electionId,
         mode: "delegated_worker",
+        publicationPending: Boolean(needsPublication),
         activeDelegation: delegation,
         lastRevocation: null,
         lastUpdatedAt: new Date().toISOString(),
       })?.activeDelegation ?? delegation;
+      setDelegationMode("delegated_worker");
       setActiveWorkerDelegation(storedDelegation);
-      props.onWorkerDelegationChange?.(storedDelegation);
-      setLastWorkerRevocationState("pending_activation");
-      let configResultSummary = "";
+      if (needsPublication) {
+        props.onWorkerDelegationChange?.(null);
+        setLastWorkerRevocationState("pending_activation");
+      }
       const preparedWorkerConfig = (() => {
         const freshCoordinatorState = loadCoordinatorState({
           coordinatorNpub: coordinatorNpubTrimmed,
@@ -4961,7 +5019,8 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           whitelistNpubs,
           proxyVoterNpubs,
           ballotGroupsByNpub,
-          bearerInviteCodes,
+          bearerInviteCodes: bearerInviteCodes.map(({ note: _note, autoRequestBallot: _auto, markedUsedAt: _used, ...entry }) => entry),
+          paperBallotAdmissions: Object.values(freshCoordinatorState?.paperBallotAdmissions ?? {}),
           eligibilityRequired: delegatedWorkerCapabilities.includes("issue_blind_tokens"),
           blindSigningPrivateKey: delegatedWorkerCapabilities.includes("issue_blind_tokens")
             ? blindSigningPrivateKeyForWorker
@@ -5004,6 +5063,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         return { configSyncKey, snapshot: workerElectionConfigSnapshot };
       })();
       if (preparedWorkerConfig.snapshot) {
+        options?.onSending?.();
         const workerElectionConfigSnapshot = preparedWorkerConfig.snapshot;
         const configDmResult = await publishOptionAWorkerElectionConfigDm({
           signer: createSignerService(),
@@ -5031,31 +5091,25 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         if (configDmResult.successes === 0) {
           throw new Error("Audit proxy configuration could not reach any relay.");
         }
-        upsertStoredWorkerDelegation({
-          electionId,
-          mode: "delegated_worker",
-          activeDelegation: storedDelegation,
-          lastRevocation: null,
-          lastUpdatedAt: new Date().toISOString(),
-          lastConfigSyncKey: preparedWorkerConfig.configSyncKey,
-        });
-        configResultSummary = `, ${configDmResult.successes} config DM relay successes`;
-      } else {
-        console.info("[worker-config] sync skipped", {
-          electionId,
-          reason: "config_sync_key_unchanged",
-          force: options?.forceConfigSync === true,
-        });
-        configResultSummary = ", config unchanged; DM sync skipped";
+        const current = stillCurrent();
+        if (current.lastConfigVersion === workerElectionConfigSnapshot.configVersion) {
+          upsertStoredWorkerDelegation({ ...current, lastUpdatedAt: new Date().toISOString(), lastConfigSyncKey: preparedWorkerConfig.configSyncKey });
+        }
+      } else if (!needsPublication) {
+        return true;
       }
       // The public certificate activates voter routing to the proxy. Publish it
       // only after the proxy has a reachable election configuration.
-      const publicResult = canReuseActiveDelegation ? null : await publishWorkerDelegationCertificate({
+      const publicResult = !needsPublication ? null : await publishWorkerDelegationCertificate({
         coordinatorNsec: coordinatorNsecTrimmed || undefined,
         signer: createSignerService(),
         delegation,
         relays: controlRelays,
       });
+      if (publicResult?.successes === 0) throw new Error("No relay accepted the Guardian certificate.");
+      if (needsPublication) {
+        upsertStoredWorkerDelegation({ ...stillCurrent(), lastUpdatedAt: new Date().toISOString(), publicationPending: false });
+      }
       const existingSummary = loadElectionSummary(electionId);
       if (existingSummary) {
         upsertElectionSummary({
@@ -5071,91 +5125,61 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
             : null,
         });
       }
-      setStatus(
-        `${options?.statusPrefix ? `${options.statusPrefix} ` : ""}Audit proxy configured (${publicResult?.successes ?? 0} public relay successes, ${dmResult?.successes ?? 0} delegation DM relay successes${configResultSummary}).`,
-      );
+      setLastWorkerRevocationState("active");
+      props.onWorkerDelegationChange?.(storedDelegation);
+      setStatus(options?.statusPrefix ?? null);
+      return true;
     } catch (error) {
       setStatus(`${options?.statusPrefix ? `${options.statusPrefix} ` : ""}${error instanceof Error ? error.message : "Audit proxy configuration failed."}`);
     }
   }
 
-  useEffect(() => {
-    if (
-      !isProxyBuildPage
-      || delegationMode !== "delegated_worker"
-      || autoConfirmWorkerInFlightRef.current
-    ) {
-      return;
-    }
-    const electionId = questionnaireId.trim();
-    const coordinatorNpubTrimmed = coordinatorNpub.trim();
-    const coordinatorNsecTrimmed = coordinatorNsec.trim();
-    if (!electionId || !coordinatorNpubTrimmed || !coordinatorNsecTrimmed) {
-      return;
-    }
-
-    const generatedNpub = normaliseWorkerNpub(generatedWorkerNpub);
-    const selectedNpub = normaliseWorkerNpub(delegatedWorkerNpub);
-    const generatedStatus = generatedNpub
-      ? availableWorkerStatuses.find((entry) => normaliseWorkerNpub(entry.workerNpub) === generatedNpub) ?? null
-      : null;
-    const selectedStatus = selectedNpub
-      ? availableWorkerStatuses.find((entry) => normaliseWorkerNpub(entry.workerNpub) === selectedNpub) ?? null
-      : null;
-    const recognisedStatus = generatedStatus ?? selectedStatus;
-    const recognisedNpub = normaliseWorkerNpub(recognisedStatus?.workerNpub ?? "");
-    if (!recognisedStatus || !recognisedNpub) {
-      return;
-    }
-
-    const heartbeatMs = Date.parse(recognisedStatus.heartbeatAt);
-    if (!Number.isFinite(heartbeatMs) || Date.now() - heartbeatMs > WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS) {
-      return;
-    }
-
-    if (selectedNpub !== recognisedNpub) {
-      selectAvailableWorkerStatus(recognisedStatus);
-      return;
-    }
-
-    const coordinatorState = loadCoordinatorState({
-      coordinatorNpub: coordinatorNpubTrimmed,
-      electionId,
-    });
-
-    const autoConfirmKey = [
-      electionId,
-      coordinatorNpubTrimmed,
-      recognisedNpub,
-      coordinatorState?.blindSigningPrivateKey?.keyId ?? "no-blind-key",
-      activeWorkerDelegation?.delegationId ?? "new-delegation",
-      delegatedWorkerCapabilities.join(","),
-    ].join(":");
-    if (autoConfirmWorkerKeyRef.current === autoConfirmKey) {
-      return;
-    }
-
-    autoConfirmWorkerKeyRef.current = autoConfirmKey;
+  const guardianConfigKey = [guardianTarget, delegatedWorkerCapabilities.join(",")].join(":");
+  async function confirmGuardian(manual: boolean) {
+    if (autoConfirmWorkerInFlightRef.current) return;
     autoConfirmWorkerInFlightRef.current = true;
-    setStatus("Audit proxy detected; confirming configuration...");
-    void delegateToWorker({ statusPrefix: "Audit proxy detected." }).finally(() => {
+    autoConfirmWorkerKeyRef.current = guardianConfigKey;
+    setGuardianFailed(false);
+    setQuickStart(null);
+    try {
+      if (!await delegateToWorker({
+        forceConfigSync: manual || quickStartAt !== null,
+        onSending: () => setConfiguringGuardian(true),
+      })) {
+        setGuardianFailed(true);
+      }
+    } catch (error) {
+      setGuardianFailed(true);
+      setStatus(error instanceof Error ? error.message : "Guardian configuration failed.");
+    } finally {
       autoConfirmWorkerInFlightRef.current = false;
-    });
-  }, [
-    activeWorkerDelegation,
-    availableWorkerStatuses,
-    coordinatorNpub,
-    coordinatorNsec,
-    delegatedWorkerCapabilities,
-    delegatedWorkerNpub,
-    delegationMode,
-    generatedWorkerNpub,
-    isProxyBuildPage,
-    questionnaireId,
-    selectAvailableWorkerStatus,
-  ]);
+      setConfiguringGuardian(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!isProxyBuildPage || !guardianOnline || !selectedQuestionnaireIsKnownPublished || autoConfirmWorkerInFlightRef.current) return;
+    const electionId = questionnaireId.trim();
+    const workerNpub = normaliseWorkerNpub(delegatedWorkerNpub);
+    if (!electionId || !coordinatorNpub.trim() || !coordinatorNsec.trim() || !workerNpub
+      || selectedWorkerStatus?.coordinatorNpub !== coordinatorNpub.trim()) return;
+    // Opening the tab never authorises a worker. A copied command arms only its own
+    // account and round, and only for a heartbeat after the organiser copied it.
+    if (quickStartAt !== null) {
+      if (heartbeatMs <= quickStartAt || workerNpub !== generatedWorkerNpub) return;
+    } else if (delegationMode !== "delegated_worker" || lastWorkerRevocationState === "revoked"
+      || (activeWorkerDelegation && activeWorkerDelegation.workerNpub !== workerNpub)
+      || (activeWorkerDelegation && Date.parse(activeWorkerDelegation.expiresAt) <= Date.now())
+      || lastWorkerRevocationState === "expired") return;
+    if (autoConfirmWorkerKeyRef.current === guardianConfigKey) return;
+    void confirmGuardian(false);
+  }, [activeWorkerDelegation, coordinatorNpub, coordinatorNsec, delegatedWorkerNpub,
+    delegationMode, generatedWorkerNpub, guardianOnline, guardianConfigKey, heartbeatMs,
+    isProxyBuildPage, lastWorkerRevocationState, questionnaireId, quickStartAt, selectedWorkerStatus, selectedQuestionnaireIsKnownPublished]);
 
   function applyBrowserOnlyLocalReset(electionId: string, revocation: WorkerDelegationRevocation | null) {
+    setQuickStart(null);
+    setGuardianFailed(false);
     setLastWorkerRevocationState("revoked");
     setActiveWorkerDelegation(null);
     props.onWorkerDelegationChange?.(null);
@@ -5332,10 +5356,9 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         id='questionnaire-select'
         selectClassName='simple-voter-input simple-session-questionnaire-select'
         value={questionnaireId}
-        aria-label='Questionnaire'
+        aria-label={t("voterQuestionnaire")}
         onChange={(event) => {
-          setStatus(null);
-          setQuestionnaireId(event.target.value);
+          selectDraftQuestionnaireId(event.target.value);
         }}
       >
         {selectedQuestionnaireOptions.map((id, index) => (
@@ -5352,7 +5375,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                 isDisabled={!canPublishDraft}
                 onPress={() => void publishDefinition({ applyAdmissions: true })}
               >
-                Publish to invited voters
+                {t("publishInvited")}
               </UiButton>
             ) : (
               <UiButton
@@ -5361,14 +5384,14 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                 isDisabled={!canPublishDraft}
                 onPress={() => void publishDefinition()}
               >
-                Publish new round
+                {t("publishNew")}
               </UiButton>
             )
           ) : !publishedDefinition ? (
             <>
               {showPrimaryPublishActionInToolbar ? (
                 <UiButton icon='uploadLine' className='simple-voter-primary' isDisabled={!canPublishDraft} onPress={() => void publishDefinition()}>
-                  Go Live
+                  {t("actionGoLive")}
                 </UiButton>
               ) : null}
               {props.onAfterPublishQuestionnaire && canPublishDraft && props.canApplyAdmissionsOnPublish ? (
@@ -5377,7 +5400,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                   className='simple-voter-secondary'
                   onPress={() => void publishDefinition({ applyAdmissions: true })}
                 >
-                  Publish + apply invited voters
+                  {t("applyInvited")}
                 </UiButton>
               ) : null}
             </>
@@ -5390,7 +5413,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                   isDisabled={closeAndPublishButtonDisabled}
                   onPress={requestCloseAndPublishResults}
                 >
-                  {currentState === "open" ? "Close & Publish" : "Publish results"}
+                  {currentState === "open" ? t("actionCloseAndPublish") : t("actionPublishResults")}
                 </UiButton>
               ) : null}
               {canExportResults ? (
@@ -5399,7 +5422,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                   className='simple-voter-secondary'
                   onPress={exportResults}
                 >
-                  Export results
+                  {t("export")}
                 </UiButton>
               ) : null}
             </>
@@ -5415,7 +5438,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                     isDisabled={closeAndPublishButtonDisabled}
                     onPress={requestCloseAndPublishResults}
                   >
-                    {currentState === "open" ? "Close & Publish" : "Publish results"}
+                    {currentState === "open" ? t("actionCloseAndPublish") : t("actionPublishResults")}
                   </UiButton>
                 ) : null}
                 {canExportResults ? (
@@ -5424,7 +5447,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                     className='simple-voter-secondary'
                     onPress={exportResults}
                   >
-                    Export results
+                    {t("export")}
                   </UiButton>
                 ) : null}
               </>
@@ -5438,11 +5461,11 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
             isDisabled={props.canAddSession === false}
             onPress={props.onAddSession}
           >
-            Start new round
+            {t("newRound")}
           </UiButton>
         ) : null}
         <UiButton icon='refresh' className='simple-voter-secondary' onPress={() => void refresh()}>
-          Refresh
+          {t("actionRefresh")}
         </UiButton>
       </div>
     </div>
@@ -5471,7 +5494,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           <span className='simple-questionnaire-button-icon simple-questionnaire-button-icon-publish' />
         </div>
         <div className='simple-new-identity-confirm-copy'>
-          <p className='simple-account-menu-kicker'>Publish results</p>
+          <p className='simple-account-menu-kicker'>{t("actionPublishResults")}</p>
           <h2 id='publish-confirm-title' className='simple-voter-section-title'>
             {currentState === "open" ? "Close and publish?" : "Publish results?"}
           </h2>
@@ -5498,7 +5521,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
             className='simple-voter-secondary'
             onPress={() => setPublishConfirmOpen(false)}
           >
-            Cancel
+            {t("actionCancel")}
           </UiButton>
           <UiButton
             icon='check'
@@ -5520,9 +5543,9 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       <div className='simple-voter-card simple-questionnaire-panel'>
                 {publishValidation && !publishValidation.valid ? (
                   <div>
-                    <p className='simple-voter-note'>{!titleReady ? 'Add a title.' : !questionsValid ? 'Complete the highlighted questions.' : 'Review the questionnaire settings.'}</p>
+                    <p className='simple-voter-note'>{!titleReady ? t("addTitle") : !questionsValid ? t("completeQuestions") : t("reviewSettings")}</p>
                     <details className='simple-organiser-disclosure'>
-                      <summary>Validation details</summary>
+                      <summary>{t("validationDetails")}</summary>
                       <p className='simple-voter-note'>{publishValidation.errors[0] ?? "unknown_error"}</p>
                     </details>
                   </div>
@@ -5533,9 +5556,6 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
   }
 
 	  if (view === "responses") {
-	    const issuerHeartbeatMs = Date.parse(selectedWorkerStatus?.heartbeatAt ?? "");
-	    const issuerHeartbeatFresh = Number.isFinite(issuerHeartbeatMs)
-	      && workerStatusNow - issuerHeartbeatMs < 5 * 60 * 1000;
 	    const delegatedIssuer = delegationMode === "delegated_worker";
 	    return (
 	      <>
@@ -5543,20 +5563,9 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
 	          {questionnaireTopControls}
 	        </div>
         {props.hideResults ? (
-          <div className='simple-voter-note' role='status' aria-label='Ballot issuer status'>
-            {delegatedIssuer && activeWorkerDelegation ? (
-              <>
-                Ballot issuer: Guardian <code>{activeWorkerDelegation.workerNpub}</code>. Last heartbeat:{" "}
-                <strong>{formatWorkerTime(selectedWorkerStatus?.heartbeatAt, "Not seen")}</strong>.{" "}
-                {issuerHeartbeatFresh
-                  ? "Ready to issue."
-                  : "No recent heartbeat. Open Guardian → Connection details and confirm the worker, or switch to Browser only for this test."}
-              </>
-            ) : delegatedIssuer ? (
-              <>Guardian mode is selected but there is no active delegation. Open Guardian, confirm a live worker, or switch to Browser only.</>
-            ) : (
-              <>Ballot issuer: this coordinator browser (Browser only). Keep this tab open while voters request their ballots.</>
-            )}
+          <div className='guardian-issuer' role='status' aria-label={t("guardianIssuer")}>
+            {delegatedIssuer ? <>{t("guardian")} · {t(delegationStatusLabel)}</> : t("guardianBrowserHint")}
+            {paperWarning && delegatedIssuer ? <strong>{paperWarning}</strong> : null}
           </div>
         ) : null}
         <div hidden={props.hideResults}>
@@ -5564,8 +5573,8 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           variant='session'
           questionnaire={activePublishedDefinition ? {
             questionnaireId: activePublishedDefinition.questionnaireId,
-            title: resolveLocalised(activePublishedDefinition.title, "en") || "Untitled questionnaire",
-            description: resolveLocalised(activePublishedDefinition.description ?? "", "en"),
+            title: resolveLocalised(activePublishedDefinition.translations?.title ?? activePublishedDefinition.title, locale) || t("untitled"),
+            description: resolveLocalised(activePublishedDefinition.translations?.description ?? activePublishedDefinition.description ?? "", locale),
             createdAt: activePublishedDefinition.createdAt,
             openAt: activePublishedDefinition.openAt,
             closeAt: activePublishedDefinition.closeAt,
@@ -5586,17 +5595,17 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           showSubmittedVotes={false}
           coordinatorLabel={dashboardCoordinatorIdentity.label}
           coordinatorText={dashboardCoordinatorIdentity.text}
-          publishedAtLabel='Published'
+          publishedAtLabel={t("statusPublished")}
           publishedAtTime={activePublishedDefinition?.createdAt ?? null}
           actions={props.onOpenObserver ? (
             <UiButton icon='view' className='simple-voter-secondary' onPress={props.onOpenObserver}>
-              Open observer
+              {t("openObserver")}
             </UiButton>
           ) : null}
-          emptyQuestionSummaryText='No question results yet.'
+          emptyQuestionSummaryText={t("noQuestionsYet")}
           emptySelectionText=''
-          emptyResponsesText='No submitted responses found for this questionnaire yet.'
-          emptyResponseSelectionText='Publish a questionnaire to inspect responses.'
+          emptyResponsesText={t("noResponsesYet")}
+          emptyResponseSelectionText={t("inspectPublish")}
         />
         </div>
 
@@ -5613,13 +5622,13 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         <div className={`simple-questionnaire-build-toolbar ${questionnaireToolbarClassName}`}>
           {questionnaireTopControls}
         </div>
-        {isProxyBuildPage ? <h2 className='simple-voter-section-title'>Guardian</h2> : null}
+        {isProxyBuildPage ? <h2 className='simple-voter-section-title'>{t("guardian")}</h2> : null}
         <div className='simple-questionnaire-build-grid'>
           <div className='simple-questionnaire-build-main'>
               {!isProxyBuildPage ? (
                 <header className='simple-questionnaire-editor-title'>
-                  <h1>{resolveLocalised(title, "en").trim() || "Untitled questionnaire"}</h1>
-                  <span>{publishedDefinition ? buildStateLabel : "Draft"}</span>
+                  <h1>{resolveLocalised(title, locale).trim() || t("untitled")}</h1>
+                  <span>{publishedDefinition ? buildStateLabel : t("statusDraft")}</span>
                 </header>
               ) : null}
               <fieldset className='simple-questionnaire-editor-fieldset' disabled={questionnaireEditorLocked}>
@@ -5630,9 +5639,9 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           <LocalisedTextTranslations
             value={title}
             onChange={setTitle}
-            label='Title'
-            ariaLabel='Title'
-            placeholder='Vote name'
+            label={t("voteTitle")}
+            ariaLabel={t("voteTitle")}
+            placeholder={t("voteName")}
             inputClassName='simple-voter-input'
             idPrefix='questionnaire-title'
             disabled={questionnaireEditorLocked}
@@ -5644,10 +5653,10 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         <LocalisedTextTranslations
           value={description}
           onChange={setDescription}
-          label='Description'
+          label={t("voteDescription")}
           required
-          ariaLabel='Description'
-          placeholder='Short description'
+          ariaLabel={t("voteDescription")}
+          placeholder={t("shortDescription")}
           inputClassName='simple-voter-input'
           textArea
           rows={3}
@@ -5659,17 +5668,17 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       </section>
 
       <details className='simple-organiser-disclosure simple-questionnaire-settings'>
-        <summary>Questionnaire settings</summary>
+        <summary>{t("questionSettings")}</summary>
         <div className='simple-questionnaire-id-panel'>
           <div className='simple-questionnaire-field-heading'>
-            <label className='simple-voter-label' htmlFor='questionnaire-id'>Questionnaire ID</label>
+            <label className='simple-voter-label' htmlFor='questionnaire-id'>{t("questionId")}</label>
           </div>
           <div className='simple-questionnaire-id-row'>
             <UiTextField
               inputClassName='simple-voter-input simple-voter-input-inline'
               inputProps={{
                 id: 'questionnaire-id',
-                'aria-label': 'Questionnaire ID',
+                'aria-label': t("questionId"),
                 value: questionnaireId,
                 readOnly: isNewRoundMode,
                 onChange: (event) => setQuestionnaireId(event.target.value),
@@ -5678,7 +5687,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
             {!isNewRoundMode ? (
               <div className='simple-questionnaire-id-actions'>
                 <UiButton icon='key' className='simple-voter-secondary simple-questionnaire-generate-id-button' onPress={regenerateQuestionnaireId}>
-                  Generate ID
+                  {t("generateId")}
                 </UiButton>
               </div>
             ) : null}
@@ -5686,14 +5695,14 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         </div>
       <section className='simple-questionnaire-editor-section'>
         <div className='simple-questionnaire-questions-head'>
-          <h4 className='simple-voter-section-title simple-questionnaire-questions-title'>Timing and access</h4>
+          <h4 className='simple-voter-section-title simple-questionnaire-questions-title'>{t("timingAccess")}</h4>
         </div>
         <section className='simple-questionnaire-build-cardlet'>
       <section className='simple-questionnaire-setup-subsection'>
         <div className='simple-questionnaire-close-timer-row'>
           <UiSwitch
             className={`simple-questionnaire-close-timer-toggle${closeTimerEnabled ? " is-on" : ""}`}
-            label='Enable close timer'
+            label={t("closeTimer")}
             isSelected={closeTimerEnabled}
             onChange={setCloseTimerEnabled}
           />
@@ -5701,7 +5710,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
             <UiTextField
               inputClassName='simple-voter-input simple-voter-input-inline simple-questionnaire-close-timer-input'
               isDisabled={!closeTimerEnabled}
-              aria-label='Close after'
+              aria-label={t("closeAfter")}
               inputProps={{
                 id: 'questionnaire-close-minutes',
                 value: closeAfterMinutes,
@@ -5710,7 +5719,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
               }}
             />
             <fieldset className='simple-questionnaire-close-timer-units' disabled={!closeTimerEnabled}>
-              <legend>Close timer unit</legend>
+              <legend>{t("closeUnit")}</legend>
               {CLOSE_TIMER_UNITS.map((entry) => (
                 <label
                   key={entry.value}
@@ -5723,7 +5732,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                     checked={closeTimerUnit === entry.value}
                     onChange={() => setCloseTimerUnit(entry.value)}
                   />
-                  <span>{entry.label}</span>
+                  <span>{t(entry.value)}</span>
                 </label>
               ))}
             </fieldset>
@@ -5735,7 +5744,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         <div className='simple-questionnaire-relay-row'>
           <UiSwitch
             className={`simple-relay-default-toggle${setupRelaySettingsEnabled ? " is-on" : ""}`}
-            label='Use custom relays'
+            label={t("useCustomRelays")}
             isSelected={setupRelaySettingsEnabled}
             onChange={(useCustomRelays) => {
                 setUseDefaultSetupRelays(!useCustomRelays);
@@ -5751,7 +5760,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
               onPress={props.onConfigureQuestionnaireRelays}
               isDisabled={!setupRelaySettingsEnabled}
             >
-              Open relay settings
+              {t("openRelays")}
             </UiButton>
           ) : null}
         </div>
@@ -5764,7 +5773,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       <section className='simple-questionnaire-setup-subsection'>
         <UiSwitch
           className={`simple-questionnaire-close-timer-toggle${generalInvitePowEnabled ? " is-on" : ""}`}
-          label='Require proof of work for general invites'
+          label={t("requirePow")}
           isSelected={generalInvitePowEnabled}
           onChange={(enabled) => {
             setGeneralInvitePowEnabled(enabled);
@@ -5775,7 +5784,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         />
         <div className={`simple-questionnaire-pow-slider${generalInvitePowEnabled ? "" : " is-disabled"}`}>
           <div className='simple-questionnaire-pow-slider-heading'>
-            <label className='simple-voter-label' htmlFor='general-invite-pow-difficulty'>Proof-of-work difficulty - {generalInvitePowDurationHint(generalInvitePowSliderValue)}</label>
+            <label className='simple-voter-label' htmlFor='general-invite-pow-difficulty'>{t("powDifficulty")} - {t(generalInvitePowDurationHint(generalInvitePowSliderValue))}</label>
             <strong>{generalInvitePowSliderValue} bits</strong>
           </div>
           <input
@@ -5789,7 +5798,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
             onChange={(event) => setGeneralInvitePowDifficulty(event.target.value)}
           />
           <div className='simple-questionnaire-pow-slider-scale' aria-hidden='true'>
-            <span>Off</span><span>Instant</span><span>~1 sec</span><span>~10 sec</span><span>~1 min</span>
+            <span>{t("powOff")}</span><span>{t("powInstant")}</span><span>~1 sec</span><span>~10 sec</span><span>~1 min</span>
           </div>
         </div>
         </section>
@@ -5799,18 +5808,18 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       <section className='simple-questionnaire-editor-section' aria-labelledby='questionnaire-voter-groups-heading'>
         <div className='simple-questionnaire-questions-head'>
           <div>
-            <h4 id='questionnaire-voter-groups-heading' className='simple-voter-section-title simple-questionnaire-questions-title'>Voter groups</h4>
+            <h4 id='questionnaire-voter-groups-heading' className='simple-voter-section-title simple-questionnaire-questions-title'>{t("voterGroups")}</h4>
           </div>
           <span>{voterGroups.length}/100</span>
         </div>
         <section className='simple-questionnaire-build-cardlet simple-questionnaire-voter-groups'>
         <div className='simple-questionnaire-voter-group-add'>
           <UiTextField
-            aria-label='Add voter group'
+            aria-label={t("addGroupLabel")}
             inputClassName='simple-voter-input'
             inputProps={{
               value: newVoterGroupLabel,
-              placeholder: 'Enter group',
+              placeholder: t("enterGroup"),
               maxLength: 80,
               onChange: (event) => setNewVoterGroupLabel(event.target.value),
               onKeyDown: (event) => {
@@ -5822,7 +5831,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
             }}
           />
           <UiButton icon='add' onPress={addVoterGroup} isDisabled={!newVoterGroupLabel.trim() || voterGroups.length >= 100}>
-            Add group
+            {t("addGroup")}
           </UiButton>
         </div>
         {voterGroups.length > 0 ? (
@@ -5832,7 +5841,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
               return (
                 <div key={group.id} className='simple-questionnaire-voter-group-row'>
                   <UiTextField
-                    label='Group name'
+                    label={t("groupName")}
                     inputClassName='simple-voter-input'
                     inputProps={{
                       value: group.label,
@@ -5847,7 +5856,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                     isDisabled={inUse}
                     aria-label={inUse ? "Voter group is in use" : "Remove voter group"}
                   >
-                    Remove
+                    {t("actionRemove")}
                   </UiButton>
                 </div>
               );
@@ -5859,7 +5868,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
 
       </details>
       <div id='questionnaire-questions-section' className='simple-questionnaire-questions-head' tabIndex={-1}>
-        <h4 className='simple-voter-section-title simple-questionnaire-questions-title'>Questions ({questions.length})</h4>
+        <h4 className='simple-voter-section-title simple-questionnaire-questions-title'>{t("questions")} ({questions.length})</h4>
       </div>
       <div className='simple-questionnaire-question-list'>
         {(() => {
@@ -5874,26 +5883,26 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
               <UiButton
                 icon='add'
                 className='simple-voter-secondary simple-questionnaire-follow-up-button'
-                aria-label={`Add follow-up to question ${label}`}
+                aria-label={t("questionFollow").replace("{n}", String(label))}
                 isDisabled={questionnaireEditorLocked || (question.type !== "yes_no" && question.type !== "multiple_choice") || (question.type === "multiple_choice" && question.options.length === 0)}
-                title={question.type === "yes_no" || question.type === "multiple_choice" ? "Add a question shown only after a matching answer" : "Follow-ups need a Yes / No or multiple-choice parent question"}
+                title={question.type === "yes_no" || question.type === "multiple_choice" ? t("followHelp") : t("followNeeds")}
                 onPress={() => addFollowUpQuestion(index)}
-              >Add follow-up question</UiButton>
+              >{t("addFollow")}</UiButton>
               <div className='simple-questionnaire-question-toolbar' aria-label={`Question ${label} actions`}>
                 <UiButton
                   icon='copy'
                   iconOnly
                   className='simple-voter-secondary simple-questionnaire-icon-button'
-                  aria-label={`Duplicate question ${label}`}
-                  title={`Duplicate question ${label}`}
+                  aria-label={t("questionDuplicate").replace("{n}", String(label))}
+                  title={t("questionDuplicate").replace("{n}", String(label))}
                   onPress={() => duplicateQuestion(index)}
                 />
                 <UiButton
                   icon='delete'
                   iconOnly
                   className='simple-voter-secondary simple-questionnaire-icon-button simple-questionnaire-remove-button'
-                  aria-label={`Remove question ${label}`}
-                  title={`Remove question ${label}`}
+                  aria-label={t("questionRemove").replace("{n}", String(label))}
+                  title={t("questionRemove").replace("{n}", String(label))}
                   onPress={() => deleteQuestion(index)}
                 />
               </div>
@@ -5906,7 +5915,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                   <p className='simple-voter-question simple-questionnaire-question-title'>{label}</p>
                   <UiSelect
                     selectClassName='simple-voter-input simple-questionnaire-type-dropdown'
-                    aria-label={`Question ${label} type`}
+                    aria-label={t("questionTypeLabel").replace("{n}", String(label))}
                     value={question.type}
                     onChange={(event) => setQuestionType(index, event.target.value as QuestionnaireQuestionDraft["type"])}
                   >
@@ -5916,19 +5925,19 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                   </UiSelect>
                   <UiSelect
                     selectClassName='simple-voter-input simple-questionnaire-ballot-group-dropdown'
-                    aria-label={`Question ${label} voter group`}
+                    aria-label={t("questionGroupLabel").replace("{n}", String(label))}
                     value={questionRequiredScope(question) ?? ""}
                     onChange={(event) => setQuestionBallotGroup(index, event.target.value)}
                   >
                     {questionVoterGroupOptions.map((option) => (
-                      <option key={option.value || "main"} value={option.value}>{option.label}</option>
+                      <option key={option.value || "main"} value={option.value}>{option.value ? option.label : t("mainGroup")}</option>
                     ))}
                   </UiSelect>
                 </div>
                 <div className='simple-questionnaire-question-controls'>
                   <UiSwitch
                     className={`simple-questionnaire-required-toggle${question.required ? " is-on" : ""}`}
-                    label='Required'
+                    label={t("statusRequired")}
                     isSelected={question.required}
                     onChange={(checked) => {
                         updateQuestion(index, (entry) => {
@@ -5947,8 +5956,8 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                       icon='uploadLine'
                       iconOnly
                       className='simple-voter-secondary simple-questionnaire-icon-button'
-                      aria-label={`Move question ${label} up`}
-                      title={`Move question ${label} up`}
+                      aria-label={t("questionUp").replace("{n}", String(label))}
+                      title={t("questionUp").replace("{n}", String(label))}
                       isDisabled={!canMoveUp}
                       onPress={() => moveQuestion(index, -1)}
                     />
@@ -5956,8 +5965,8 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                       icon='downloadLine'
                       iconOnly
                       className='simple-voter-secondary simple-questionnaire-icon-button'
-                      aria-label={`Move question ${label} down`}
-                      title={`Move question ${label} down`}
+                      aria-label={t("questionDown").replace("{n}", String(label))}
+                      title={t("questionDown").replace("{n}", String(label))}
                       isDisabled={!canMoveDown}
                       onPress={() => moveQuestion(index, 1)}
                     />
@@ -5979,7 +5988,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                       <UiButton className='simple-voter-secondary' aria-label={`Make question ${label} standalone`} onPress={() => {
                         followUpFocusIndexRef.current = index;
                         updateQuestion(index, entry => withShowIf(entry, null));
-                      }}>Make standalone</UiButton>
+                      }}>{t("standalone")}</UiButton>
                     </div>
                     {(() => {
                       const depQuestion = questions.find((q) => q.questionId === question.showIf?.dependsOnQuestionId);
@@ -5990,7 +5999,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                         const yesValue = requiredAnswer.answerType === "yes_no" ? requiredAnswer.value : true;
                         return (
                           <div className='simple-questionnaire-conditional-answer' role='radiogroup' aria-label={`Question ${label} required answer`}>
-                            <span className='simple-voter-note'>Show when the answer is</span>
+                            <span className='simple-voter-note'>{t("showAnswer")}</span>
                             <label className='simple-questionnaire-conditional-radio'>
                               <input
                                 type='radio'
@@ -6004,7 +6013,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                                   }));
                                 }}
                               />
-                              Yes
+                              {t("answerYes")}
                             </label>
                             <label className='simple-questionnaire-conditional-radio'>
                               <input
@@ -6019,7 +6028,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                                   }));
                                 }}
                               />
-                              No
+                              {t("answerNo")}
                             </label>
                           </div>
                         );
@@ -6029,7 +6038,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                         const selectedIds = requiredAnswer.answerType === "multiple_choice" ? requiredAnswer.selectedOptionIds : [];
                         return (
                           <div className='simple-questionnaire-conditional-options'>
-                            <p className='simple-voter-note'>{depQuestion.multiSelect ? "Show when all selected answers below are chosen." : "Show when this answer is chosen."}</p>
+                            <p className='simple-voter-note'>{t(depQuestion.multiSelect ? "showAll" : "showChosen")}</p>
                             {depQuestion.options.map((opt) => (
                               <label key={opt.optionId} className='simple-questionnaire-conditional-checkbox'>
                                 <input
@@ -6066,8 +6075,8 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                 onChange={(next) => {
                   updateQuestion(index, (entry) => ({ ...entry, prompt: next }));
                 }}
-                ariaLabel={`Question ${label} prompt`}
-                placeholder='Question prompt'
+                ariaLabel={t("questionPromptLabel").replace("{n}", String(label))}
+                placeholder={t("questionPrompt")}
                 inputClassName={`simple-voter-input${promptMissing ? " is-missing" : ""}`}
                 invalid={promptMissing}
                 idPrefix={`question-prompt-${index}`}
@@ -6132,12 +6141,12 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                         });
                       }}
                     >
-                      Add option
+                      {t("addOption")}
                     </UiButton>
                   </div>
                   <UiSwitch
                     className={`simple-questionnaire-required-toggle${question.multiSelect ? " is-on" : ""}`}
-                    label='Allow multiple selections'
+                    label={t("allowMultiple")}
                     isSelected={question.multiSelect}
                     onChange={(checked) => {
                         updateQuestion(index, (entry) => (
@@ -6220,12 +6229,12 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                         });
                       }}
                     >
-                      Add option
+                      {t("addOption")}
                     </UiButton>
                   </div>
                   <div className='simple-questionnaire-rank-settings'>
                     <UiSelect
-                      label='Minimum ranked choices'
+                      label={t("minRanked")}
                       id={`question-rank-minimum-${index}`}
                       selectClassName='simple-voter-input simple-questionnaire-rank-minimum'
                       value={String(question.minimumRanked)}
@@ -6242,7 +6251,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                         });
                       }}
                     >
-                      <option value='0'>None</option>
+                      <option value='0'>{t("none")}</option>
                       {question.options.map((option, optionIndex) => (
                         <option key={option.optionId} value={String(optionIndex + 1)}>
                           {optionIndex + 1}
@@ -6257,7 +6266,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                 <div className='simple-voter-field-stack simple-voter-field-stack-tight simple-questionnaire-free-text-stack'>
                   <div className='simple-questionnaire-max-length-row'>
                     <UiTextField
-                      label='Maximum length'
+                      label={t("maxLength")}
                       inputClassName='simple-voter-input simple-questionnaire-max-length-input'
                       inputProps={{
                         id: `question-max-${index}`,
@@ -6276,7 +6285,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                   </div>
                   <UiSwitch
                     className={`simple-questionnaire-required-toggle${question.encryptResponses ? " is-on" : ""}`}
-                    label='Require encrypted responses'
+                    label={t("encryptedAnswers")}
                     isSelected={Boolean(question.encryptResponses)}
                     onChange={(checked) => {
                         updateQuestion(index, (entry) => (
@@ -6302,38 +6311,38 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
         className='simple-questionnaire-add-question-button'
         onPress={addQuestion}
       >
-        Add Question
+        {t("addQuestion")}
       </UiButton>
               </fieldset>
               {!isProxyBuildPage && !publishedDefinition ? (
                 <section className='simple-questionnaire-publish-summary' aria-label='Questionnaire summary'>
-                   <h3>Ready to go live?</h3>
+                   <h3>{t("readyLive")}</h3>
                   <ul>
-                    <li className={titleReady ? "is-ready" : ""}><UiIcon name='check' />Title</li>
-                    <li className={descriptionReady ? "is-ready" : ""}><UiIcon name='check' />Description</li>
-                    <li className={questions.length > 0 && questions.every(isQuestionDraftValid) ? "is-ready" : ""}><UiIcon name='check' />{questions.length} {questions.length === 1 ? "Question" : "Questions"}</li>
+                    <li className={titleReady ? "is-ready" : ""}><UiIcon name='check' />{t("voteTitle")}</li>
+                    <li className={descriptionReady ? "is-ready" : ""}><UiIcon name='check' />{t("voteDescription")}</li>
+                    <li className={questions.length > 0 && questions.every(isQuestionDraftValid) ? "is-ready" : ""}><UiIcon name='check' />{questions.length} {questions.length === 1 ? t("voterQuestion") : t("questions")}</li>
                   </ul>
                   <UiButton icon='uploadLine' className='simple-voter-primary' isDisabled={!canPublishDraft || isDefinitionPublishInFlight} onPress={() => void publishDefinition()}>
-                    {isDefinitionPublishInFlight ? "Going live..." : "Go Live"}
+                    {isDefinitionPublishInFlight ? t("actionGoingLive") : t("actionGoLive")}
                   </UiButton>
                 </section>
               ) : null}
 
 	          </div>
-	          {hasBuildSideActions ? (
+	          {hasBuildSideActions && !isProxyBuildPage ? (
 	            <aside className='simple-questionnaire-build-aside'>
 	              <section className='simple-questionnaire-build-side-card simple-questionnaire-build-actions'>
 	                {showEmptyRosterRoundNotice ? (
-	                  <p className='simple-voter-note'>No invited-voter roster will be carried into this round. Use general, private, paper or email admission as appropriate.</p>
+	                  <p className='simple-voter-note'>{t("newRoundHint")}</p>
 	                ) : null}
 	                {!coordinatorNsec.trim() ? (
-	                  <p className='simple-voter-note'>Organiser key is not loaded yet.</p>
+	                  <p className='simple-voter-note'>{t("organiserKeyMissing")}</p>
 	                ) : null}
 	                {publishValidation && !publishValidation.valid ? (
 	                  <div>
-                      <p className='simple-voter-note'>{!titleReady ? 'Add a title.' : !questionsValid ? 'Complete the highlighted questions.' : 'Review the questionnaire settings.'}</p>
+                      <p className='simple-voter-note'>{!titleReady ? t("addTitle") : !questionsValid ? t("completeQuestions") : t("reviewSettings")}</p>
                       <details className='simple-organiser-disclosure'>
-                        <summary>Validation details</summary>
+                        <summary>{t("validationDetails")}</summary>
                         <p className='simple-voter-note'>{publishValidation.errors[0] ?? "unknown_error"}</p>
                       </details>
                     </div>
@@ -6344,8 +6353,8 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           ) : null}
           <div id='delegated-worker-section' className='simple-questionnaire-build-proxy'>
             <SimpleCollapsibleSection
-              title='Guardian'
-              titleToggleLabel='Guardian'
+              title={t("guardian")}
+              titleToggleLabel={t("guardian")}
               defaultCollapsed={!isProxyBuildPage}
               expandSignal={auditProxyExpandSignal}
               hideToggle={isProxyBuildPage}
@@ -6354,26 +6363,26 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                 {!isProxyBuildPage ? (
                   <>
                     <UiSelect
-                      label='Mode'
+                      label={t("mode")}
                       id='delegation-mode'
                       selectClassName='simple-voter-input'
                       value={delegationMode}
                       onChange={(event) => handleDelegationModeChange(event.target.value === "delegated_worker" ? "delegated_worker" : "browser_only")}
                     >
-                      <option value='browser_only'>Browser only</option>
-                      <option value='delegated_worker'>Guardian</option>
+                      <option value='browser_only'>{t("browserOnly")}</option>
+                      <option value='delegated_worker'>{t("guardian")}</option>
                     </UiSelect>
                     <p className='simple-voter-note'>
-                      A Guardian handles ballot requests while your browser is closed.
+                      A Guardian issues ballots while you’re offline.
                     </p>
                     {delegationMode === "browser_only" && activeWorkerDelegation ? (
                       <p className='simple-voter-note'>
-                        An active Guardian delegation still routes voters. Click Revoke delegation or Reset issuer to Browser only.
+                        Guardian still active. Revoke it or reset to Browser only.
                       </p>
                     ) : null}
                     {delegationMode === "delegated_worker" && !selectedWorkerStatus ? (
                       <p className='simple-voter-note'>
-                        No Guardian heartbeat yet. Confirm the live Guardian before sending email to residents.
+                        Guardian not confirmed. Check it before emailing voters.
                       </p>
                     ) : null}
                   </>
@@ -6381,18 +6390,88 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
 
                 {showDelegatedWorkerControls ? (
                   <>
-                <section className='simple-delegate-section simple-delegate-setup-section'>
-                  <div className='simple-delegate-section-head'>
+                <section className='simple-delegate-section simple-delegate-direct-launch-section'>
+                  <div className='simple-delegate-confirm-panel' data-tone={connectionTone}>
                     <div>
-                      <h4 className='simple-delegate-title'>1. Guardian account</h4>
+                      <p className='simple-organiser-connection' role='status' aria-label={t("guardianConnection")}>{t(delegationStatusLabel)}</p>
+                      <p className='simple-voter-note'>{!selectedQuestionnaireIsKnownPublished ? t("guardianGoLive")
+                        : connectionTone === 'active' ? t("guardianProcessing")
+                        : connectionTone === 'sent' ? t("guardianAddVoters")
+                        : guardianFailed ? t("guardianCheck")
+                        : configuringGuardian || awaitingQuickStart ? t("guardianWait")
+                        : quickStartAt ? t("guardianRetry")
+                        : connectionTone === 'idle' || delegationStatusLabel === 'Guardian online' ? t("guardianIntro")
+                        : t("guardianCheck")}</p>
+                      {paperWarning ? <p className='simple-voter-note'>{paperWarning}</p> : null}
+                      {isProxyBuildPage && guardianFailed ? statusNotice : null}
+                      {workerStatusNotice ? <p className='simple-voter-note' role='status'>{t(workerStatusNotice)}</p> : null}
                     </div>
-                    <UiButton icon='key' className='simple-voter-secondary' onPress={generateWorkerCredentials}>
-                      New account
-                    </UiButton>
                   </div>
+                  <details key={guardianConfigured ? "restart" : "setup"} className='simple-organiser-disclosure guardian-setup' open={!guardianConfigured}>
+                    <summary>{guardianConfigured ? t("guardianRestart") : t("guardianStart")}</summary>
+                      <p className='simple-voter-note'>{t("guardianRun")}</p>
+                      <div className='simple-delegate-launch-controls'>
+                        <UiSelect
+                          label={t("guardianPlatform")}
+                          id='worker-download-target'
+                          selectClassName='simple-voter-input'
+                          value={selectedWorkerDownloadTarget}
+                          onChange={(event) => setSelectedWorkerDownloadTarget(event.target.value as WorkerLauncherTargetKey)}
+                        >
+                          {WORKER_LAUNCHER_TARGET_OPTIONS.map((option) => (
+                            <option key={option.key} value={option.key}>{option.label}</option>
+                          ))}
+                        </UiSelect>
+                        <UiButton
+                          icon={isCopyLabelActive("worker-direct-command") ? "check" : "copy"}
+                          className='simple-voter-primary'
+                          isDisabled={configuringGuardian || !coordinatorNsec || !coordinatorNpub || !generatedWorkerNsec || generatedWorkerNpub !== delegatedWorkerNpub}
+                          onPress={() => void copyWorkerCommand(workerDirectCommand, "worker-direct-command")}
+                        >
+                          {isCopyLabelActive("worker-direct-command") ? t("actionCopied") : t("guardianCopyCommand")}
+                        </UiButton>
+                      </div>
+                      <p className='guardian-warning'>{t("guardianWarning")}</p>
+                  </details>
+                </section>
+
+                <details className='simple-delegate-section simple-organiser-disclosure'>
+                  <summary>{t("guardianDetails")}</summary>
+                  {isProxyBuildPage && !guardianFailed ? statusNotice : null}
+                  <dl className='guardian-facts'>
+                    <dt>{t("guardianHeartbeat")}</dt><dd>{formatWorkerTime(selectedWorkerStatus?.heartbeatAt, t("guardianUnseen"))}</dd>
+                    {selectedWorkerStatus?.workerVersion ? <><dt>{t("guardianVersion")}</dt><dd>{selectedWorkerStatus.workerVersion}</dd></> : null}
+                    {selectedWorkerStatus?.lastBlindIssuanceAt ? <><dt>{t("guardianIssuance")}</dt><dd>{formatWorkerTime(selectedWorkerStatus.lastBlindIssuanceAt, "–")}</dd></> : null}
+                    {selectedWorkerStatus?.lastVoteVerificationAt ? <><dt>{t("guardianVerified")}</dt><dd>{formatWorkerTime(selectedWorkerStatus.lastVoteVerificationAt, "–")}</dd></> : null}
+                    {selectedWorkerStatus?.lastDecisionPublishAt ? <><dt>{t("guardianDecision")}</dt><dd>{formatWorkerTime(selectedWorkerStatus.lastDecisionPublishAt, "–")}</dd></> : null}
+                    {privateQueueProgress ? <><dt>{t("guardianQueue")}</dt><dd>{t("guardianProgress")
+                      .replace("{queued}", String(privateQueueProgress.queuedCount))
+                      .replace("{accepted}", String(privateQueueProgress.acceptedCount))
+                      .replace("{rejected}", String(privateQueueProgress.rejectedCount))
+                      .replace("{threshold}", String(privateQueueProgress.batchThreshold))
+                      .replace("{deadline}", formatWorkerTime(privateQueueProgress.submissionDeadline, "–"))}</dd></> : null}
+                  </dl>
+                  <div className='simple-voter-action-row simple-voter-action-row-inline simple-voter-action-row-tight'>
+                    {!guardianConfigured && !configuringGuardian && !awaitingQuickStart ? (
+                      <UiButton icon='check' className='simple-voter-secondary' onPress={() => void confirmGuardian(true)}>
+                        {t("guardianConfirm")}
+                      </UiButton>
+                    ) : null}
+                    {activeWorkerDelegation || delegationMode === "delegated_worker" ? (
+                      <UiButton icon='refresh' className='simple-voter-secondary' isDisabled={configuringGuardian}
+                        onPress={() => { if (window.confirm(t("guardianConfirmReset"))) void resetIssuerToBrowserOnly(); }}>
+                        {t("guardianReset")}
+                      </UiButton>
+                    ) : null}
+                  </div>
+                </details>
+
+                <details className='simple-delegate-section simple-organiser-disclosure'
+                  onToggle={(event) => { if (!event.currentTarget.open) setShowGuardianKey(false); }}>
+                  <summary>{t("guardianAccount")}</summary>
                    <div className='simple-delegate-copy-field'>
                      <UiTextField
-                        label='Guardian npub'
+                        label={t("guardianNpub")}
                        inputClassName='simple-voter-input simple-delegate-copy-value'
                        inputProps={{
                          id: 'delegated-worker-npub',
@@ -6409,99 +6488,36 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                          },
                        }}
                      />
-                      <UiButton icon={isCopyLabelActive("worker-npub") ? 'check' : 'copy'} iconOnly aria-label='Copy Guardian npub' className='simple-delegate-copy-button' onPress={() => void copyWorkerCommand(delegatedWorkerNpub, "worker-npub")} />
+                      <UiButton icon={isCopyLabelActive("worker-npub") ? 'check' : 'copy'} iconOnly aria-label={t("guardianCopyNpub")} className='simple-delegate-copy-button' onPress={() => void copyWorkerCommand(delegatedWorkerNpub, "worker-npub")} />
                    </div>
-                  {generatedWorkerNsec ? (
-                    <div className='simple-delegate-copy-field'>
+                  {generatedWorkerNsec && generatedWorkerNpub === delegatedWorkerNpub ? (
+                    <div className='guardian-secret'>
                       <UiTextField
-                        label='Private key'
+                        label={t("guardianSecret")}
                         inputClassName='simple-voter-input simple-delegate-copy-value'
                         inputProps={{
-                          id: 'generated-worker-nsec',
-                          readOnly: true,
-                          value: generatedWorkerNsec,
+                          id: 'generated-worker-nsec', readOnly: true, autoComplete: 'off',
+                          placeholder: '••••••••••••', value: showGuardianKey ? generatedWorkerNsec : '',
                         }}
                       />
-                      <UiButton icon={isCopyLabelActive("worker-nsec") ? 'check' : 'copy'} iconOnly aria-label='Copy private key' className='simple-delegate-copy-button' onPress={() => void copyWorkerCommand(generatedWorkerNsec, "worker-nsec")} />
+                      <UiButton icon={false} aria-pressed={showGuardianKey} aria-controls='generated-worker-nsec'
+                        onPress={() => setShowGuardianKey((visible) => !visible)}>
+                        {showGuardianKey ? t("guardianHideKey") : t("guardianReveal")}
+                      </UiButton>
+                      <UiButton icon={isCopyLabelActive("worker-nsec") ? 'check' : 'copy'} aria-label={t("guardianCopyKey")}
+                        onPress={() => void copyWorkerCommand(generatedWorkerNsec, "worker-nsec")}>
+                        {isCopyLabelActive("worker-nsec") ? t("actionCopied") : t("actionCopy")}
+                      </UiButton>
                     </div>
                   ) : null}
-                </section>
-
-                <section className='simple-delegate-section simple-delegate-direct-launch-section'>
-                  <div className='simple-delegate-section-head'>
-                    <div>
-                      <h4 className='simple-delegate-title'>2. Start Guardian</h4>
-                    </div>
-                  </div>
-                  <div className='simple-delegate-launch-controls'>
-                    <UiSelect
-                      label='Platform'
-                      id='worker-download-target'
-                      selectClassName='simple-voter-input'
-                      value={selectedWorkerDownloadTarget}
-                      onChange={(event) => setSelectedWorkerDownloadTarget(event.target.value as WorkerLauncherTargetKey)}
-                    >
-                      {WORKER_LAUNCHER_TARGET_OPTIONS.map((option) => (
-                        <option key={option.key} value={option.key}>{option.label}</option>
-                      ))}
-                    </UiSelect>
-                    <UiButton
-                      icon={isCopyLabelActive("worker-direct-command") ? "check" : "copy"}
-                      className='simple-voter-primary'
-                      onPress={() => void copyWorkerCommand(workerDirectCommand, "worker-direct-command")}
-                    >
-                      {isCopyLabelActive("worker-direct-command") ? "Copied" : "Copy quick start"}
-                    </UiButton>
-                  </div>
-                  <div className='simple-delegate-confirm-panel'>
-                    <div>
-                      <h4 className='simple-delegate-confirm-title'>3. Confirm connection</h4>
-                    </div>
-                    <UiButton
-                      icon='check'
-                      className='simple-voter-primary simple-voter-primary-wide simple-delegate-confirm-button'
-                      onPress={() => void delegateToWorker({ forceConfigSync: true })}
-                    >
-                      Confirm configuration
-                    </UiButton>
-                  </div>
-                </section>
-
-                <p className='simple-organiser-connection' role='status'>Connection: {delegationStatusLabel}</p>
-                <details className='simple-delegate-section simple-organiser-disclosure'>
-                  <summary>Connection details</summary>
-                  <div className='simple-delegate-status-grid'>
-                    <p className='simple-voter-note'><strong>Delegation state</strong><span className={delegationStatusLabel === "Active" ? "simple-delegate-status-value is-active" : "simple-delegate-status-value"}>{delegationStatusLabel}</span></p>
-                    <p className='simple-voter-note'><strong>Guardian npub</strong><span>{selectedWorkerStatus?.workerNpub || activeWorkerDelegation?.workerNpub || "Not selected"}</span></p>
-                    <p className='simple-voter-note'><strong>Last heartbeat</strong><span>{formatWorkerTime(selectedWorkerStatus?.heartbeatAt, "Not seen")}</span></p>
-                    {workerStatusNotice ? <p className='simple-voter-note' role='status'>{workerStatusNotice}</p> : null}
-                    <p className='simple-voter-note'><strong>Last blind issuance</strong><span>{formatWorkerTime(selectedWorkerStatus?.lastBlindIssuanceAt, "Not reported")}</span></p>
-                    <p className='simple-voter-note'><strong>Last vote verification</strong><span>{formatWorkerTime(selectedWorkerStatus?.lastVoteVerificationAt, "Not reported")}</span></p>
-                    <p className='simple-voter-note'><strong>Last decision publish</strong><span>{formatWorkerTime(selectedWorkerStatus?.lastDecisionPublishAt, "Not reported")}</span></p>
-                    {privateQueueProgress ? <p className='simple-voter-note'><strong>Private queue</strong><span>{privateQueueProgress.queuedCount} queued, {privateQueueProgress.acceptedCount} accepted, {privateQueueProgress.rejectedCount} rejected. Releases at {privateQueueProgress.batchThreshold} queued or {formatWorkerTime(privateQueueProgress.submissionDeadline, "the deadline")}.</span></p> : null}
-                  </div>
-                  <div className='simple-voter-action-row simple-voter-action-row-inline simple-voter-action-row-tight'>
-                    <UiButton
-                      icon='delete'
-                      className='simple-voter-secondary'
-                      onPress={() => void revokeWorkerDelegation()}
-                      isDisabled={!activeWorkerDelegation}
-                    >
-                      Revoke delegation
-                    </UiButton>
-                    <UiButton
-                      icon='refresh'
-                      className='simple-voter-secondary'
-                      onPress={() => void resetIssuerToBrowserOnly()}
-                    >
-                      Reset issuer to Browser only
-                    </UiButton>
-                  </div>
+                  <UiButton icon='key' className='simple-voter-secondary' isDisabled={configuringGuardian || !!activeWorkerDelegation} onPress={generateWorkerCredentials}>
+                    {t("guardianNewAccount")}
+                  </UiButton>
                 </details>
 
                 <section className={`simple-delegate-section simple-collapsible-section${workerMoreOptionsCollapsed ? " is-collapsed" : ""}`}>
                   <div className='simple-collapsible-header'>
-                    <h4 className='simple-delegate-title simple-collapsible-title'>Capabilities, relays, and expiry</h4>
+                    <h4 className='simple-delegate-title simple-collapsible-title'>{t("guardianAdvanced")}</h4>
                     <UiButton
                       icon={workerMoreOptionsCollapsed ? "chevronRight" : "chevronDown"}
                       className='simple-collapsible-toggle'
@@ -6509,32 +6525,32 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                       aria-controls='worker-more-options'
                       onPress={() => setWorkerMoreOptionsCollapsed((current) => !current)}
                     >
-                      {workerMoreOptionsCollapsed ? "Show" : "Hide"}
+                      {workerMoreOptionsCollapsed ? t("show") : t("hide")}
                     </UiButton>
                   </div>
                   <div id='worker-more-options' className='simple-collapsible-body'>
                     <div className='simple-collapsible-body-inner'>
                       <section className='simple-delegate-section'>
-                        <h4 className='simple-delegate-title'>Control relays</h4>
+                        <h4 className='simple-delegate-title'>{t("controlRelays")}</h4>
                         <UiTextArea
                           textAreaClassName='simple-voter-input'
                           textAreaProps={{
                             id: 'delegated-worker-relays',
-                            'aria-label': 'Control relays',
+                            'aria-label': t("controlRelays"),
                             rows: 2,
                             placeholder: DEFAULT_WORKER_CONTROL_RELAYS.join(", "),
                             value: delegatedWorkerControlRelays,
                             onChange: (event) => setDelegatedWorkerControlRelays(event.target.value),
                           }}
                         />
-                        <p className='simple-voter-note'>Leave blank to use the default client relay set.</p>
+                        <p className='simple-voter-note'>{t("defaultRelaysHint")}</p>
                       </section>
 
                       <section className='simple-delegate-section'>
-                        <h4 className='simple-delegate-title'>Set delegation expiry</h4>
+                        <h4 className='simple-delegate-title'>{t("setExpiry")}</h4>
                         <UiSwitch
                           className={`simple-questionnaire-required-toggle${delegatedWorkerExpiryEnabled ? " is-on" : ""}`}
-                          label='Enable expiry'
+                          label={t("expiryEnabled")}
                           isSelected={delegatedWorkerExpiryEnabled}
                           onChange={(enabled) => {
                               setDelegatedWorkerExpiryEnabled(enabled);
@@ -6546,7 +6562,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                           }}
                         />
                         <UiTextField
-                          label='Expiry (minutes, optional)'
+                          label={t("expiryMinutes")}
                           inputClassName='simple-voter-input'
                           isDisabled={!delegatedWorkerExpiryEnabled}
                           inputProps={{
@@ -6558,53 +6574,53 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                       </section>
 
                       <section className='simple-delegate-section'>
-                        <h4 className='simple-delegate-title'>Capabilities</h4>
+                        <h4 className='simple-delegate-title'>{t("capabilities")}</h4>
                         <div className='simple-delegate-capability-list'>
                           <UiSwitch
                             className='simple-delegate-capability-row'
-                            label='Issue blind tokens'
+                            label={t("issueBlind")}
                             isSelected={delegatedWorkerCapabilities.includes("issue_blind_tokens")}
                             onChange={() => toggleWorkerCapability("issue_blind_tokens")}
                           />
                           <UiSwitch
                             className='simple-delegate-capability-row'
-                            label='Verify public submissions'
+                            label={t("verifyPublic")}
                             isSelected={delegatedWorkerCapabilities.includes("verify_public_submissions")}
                             onChange={() => toggleWorkerCapability("verify_public_submissions")}
                           />
                           <UiSwitch
                             className='simple-delegate-capability-row'
-                            label='Publish submission decisions'
+                            label={t("publishDecisions")}
                             isSelected={delegatedWorkerCapabilities.includes("publish_submission_decisions")}
                             onChange={() => toggleWorkerCapability("publish_submission_decisions")}
                           />
                           <UiSwitch
                             className='simple-delegate-capability-row'
-                            label='Close questionnaire after all valid responses'
+                            label={t("closeAll")}
                             isSelected={delegatedWorkerCapabilities.includes("close_questionnaire")}
                             onChange={() => toggleWorkerCapability("close_questionnaire")}
                           />
                           <UiSwitch
                             className='simple-delegate-capability-row'
-                            label='Publish result summary'
+                            label={t("publishSummary")}
                             isSelected={delegatedWorkerCapabilities.includes("publish_result_summary")}
                             onChange={() => toggleWorkerCapability("publish_result_summary")}
                           />
                           <UiSwitch
                             className='simple-delegate-capability-row'
-                            label='Queue private submissions'
+                            label={t("queuePrivate")}
                             isSelected={delegatedWorkerCapabilities.includes("queue_private_submissions")}
                             onChange={() => toggleWorkerCapability("queue_private_submissions")}
                           />
                           <UiSwitch
                             className='simple-delegate-capability-row'
-                            label='Report private queue progress'
+                            label={t("queueReport")}
                             isSelected={delegatedWorkerCapabilities.includes("report_private_progress")}
                             onChange={() => toggleWorkerCapability("report_private_progress")}
                           />
                           <UiSwitch
                             className='simple-delegate-capability-row'
-                            label='Release private submission batches'
+                            label={t("releaseBatches")}
                             isSelected={delegatedWorkerCapabilities.includes("release_submission_batches")}
                             onChange={() => toggleWorkerCapability("release_submission_batches")}
                           />
@@ -6612,17 +6628,17 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                       </section>
 
                       <section className='simple-delegate-section'>
-                        <h4 className='simple-delegate-title'>Private ballot queue</h4>
+                        <h4 className='simple-delegate-title'>{t("privateQueue")}</h4>
                         <UiSwitch
                           className='simple-delegate-capability-row'
-                          label='Enable private ballot queue'
+                          label={t("privateQueueEnabled")}
                           isSelected={privateWorkerEnabled}
                           onChange={setPrivateWorkerEnabled}
                         />
                         {privateWorkerEnabled ? (
                           <>
                             <UiTextArea
-                              label='Private ballot relays'
+                              label={t("privateRelays")}
                               textAreaClassName='simple-voter-input'
                               textAreaProps={{
                                 rows: 2,
@@ -6631,7 +6647,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                               }}
                             />
                             <UiTextField
-                              label='Private batch threshold'
+                              label={t("privateThreshold")}
                               inputClassName='simple-voter-input'
                               inputProps={{
                                 value: privateWorkerBatchThreshold,
@@ -6640,7 +6656,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                               }}
                             />
                             <UiTextField
-                              label='Private submission deadline'
+                              label={t("privateDeadline")}
                               inputClassName='simple-voter-input'
                               inputProps={{
                                 value: privateWorkerSubmissionDeadline,

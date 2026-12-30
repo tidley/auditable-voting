@@ -30,6 +30,7 @@ import {
   publishOptionABlindIssuanceBundleDm,
   publishOptionABlindIssuanceDm,
   publishOptionABlindIssuanceAckDm,
+  publishOptionABlindRequestAckDm,
   publishOptionABlindRequestBundleDm,
   publishOptionABlindRequestDm,
   publishOptionAParticipantStatusDm,
@@ -824,7 +825,12 @@ describe("questionnaireOptionARuntime", () => {
       responseMode: definition.responseMode,
     });
 
-    await coordinator.processPendingSubmissions(["q1"]);
+    // Admission changes during a relay read must survive the later decision write.
+    const processing = coordinator.processPendingSubmissions(["q1"]);
+    const registryKey = "f".repeat(64);
+    coordinator.addPaperBallotAdmission({ electionId: raceElectionId, registryKey, expiresAt: "2030-01-01T00:00:00Z", state: "available" });
+    await processing;
+    expect(coordinator.getSnapshot()?.paperBallotAdmissions?.[registryKey]?.state).toBe("available");
     expect(readAcceptance(submissionId)?.accepted).toBe(true);
     expect(coordinator.getAcceptedUniqueCount()).toBe(1);
   });
@@ -936,6 +942,23 @@ describe("questionnaireOptionARuntime", () => {
     expect(recovered.getSnapshot()?.draftResponses).toEqual(submitted?.payload.responses);
   });
 
+  it("validates a whole admission sheet before saving it once", async () => {
+    const coordinator = new QuestionnaireOptionACoordinatorRuntime(signer(coordinatorNpub), electionId);
+    await coordinator.loginWithSigner({ title: "Runtime", description: "Test", state: "open" });
+    const persist = vi.spyOn(coordinator as any, "persistCoordinatorState");
+    const sheet = Array.from({ length: 1000 }, (_, i) => ({
+      electionId, registryKey: i.toString(16).padStart(64, "0"),
+      expiresAt: "2030-01-01T00:00:00Z", state: "available" as const,
+    }));
+    expect(() => coordinator.addPaperBallotAdmissions([...sheet, { ...sheet[0], electionId: "other" }])).toThrow();
+    expect(persist).not.toHaveBeenCalled();
+    expect(coordinator.getSnapshot()?.paperBallotAdmissions?.[sheet[0].registryKey]).toBeUndefined();
+    coordinator.addPaperBallotAdmissions(sheet);
+    coordinator.addPaperBallotAdmissions(sheet);
+    expect(Object.keys(coordinator.getSnapshot()?.paperBallotAdmissions ?? {})).toHaveLength(1000);
+    expect(persist).toHaveBeenCalledOnce();
+  });
+
   it("redeems a paper admission into a blind credential without placing paper identifiers in the ballot", async () => {
     const coordinator = new QuestionnaireOptionACoordinatorRuntime(signer(coordinatorNpub), electionId);
     await coordinator.loginWithSigner({ title: "Runtime", description: "Test", state: "open" });
@@ -965,6 +988,70 @@ describe("questionnaireOptionARuntime", () => {
     expect(JSON.stringify(submission)).not.toContain(code);
     expect(JSON.stringify(submission)).not.toContain(masterlistNumber);
     expect("paperBallotAdmissionKey" in (submission ?? {})).toBe(false);
+  });
+
+  it("sends a code entered during auto-request without waiting for the retry timer", async () => {
+    const coordinator = new QuestionnaireOptionACoordinatorRuntime(signer(coordinatorNpub), electionId);
+    await coordinator.loginWithSigner({ title: "Runtime", description: "Test", state: "open" });
+    const voter = new QuestionnaireOptionAVoterRuntime(signer(voterNpub), electionId);
+    await voter.loginWithSigner(null);
+    const code = "0123456789";
+    const registryKey = await hashPaperBallotCodeOnlyKey({ electionId, code });
+    const requests = vi.spyOn(voter, "requestBlindBallot");
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    vi.mocked(publishOptionABlindRequestDm).mockClear().mockImplementationOnce(async () => {
+      await hold;
+      return { eventId: "first", successes: 1, failures: 0, relayResults: [] };
+    });
+    const automatic = voter.requestBlindBallot();
+    await vi.waitFor(() => expect(publishOptionABlindRequestDm).toHaveBeenCalledOnce());
+    const coded = voter.requestPaperBallotAdmission({ code });
+    await vi.waitFor(() => expect(requests).toHaveBeenCalledTimes(2));
+    release();
+    const [first, second] = await Promise.all([automatic, coded]);
+    expect(publishOptionABlindRequestDm).toHaveBeenCalledTimes(2);
+    expect(second.blindRequest?.paperBallotAdmissionKey).toBe(registryKey);
+    expect(second.blindRequest?.requestId).toBe(first.blindRequest?.requestId);
+    expect(second.blindTokenSecret).toEqual(first.blindTokenSecret);
+  });
+
+  it("starts live credential delivery before the request receipt finishes", async () => {
+    const coordinator = new QuestionnaireOptionACoordinatorRuntime(signer(coordinatorNpub), electionId, "nsec1localmock");
+    await coordinator.loginWithSigner({ title: "Runtime", description: "Test", state: "open" });
+    coordinator.addWhitelistNpub(voterNpub);
+    const { invite } = await coordinator.sendInvite(voterNpub, {
+      title: "Runtime", description: "Test", voteUrl: "https://example.org/vote",
+    });
+    const voter = new QuestionnaireOptionAVoterRuntime(signer(voterNpub), electionId);
+    await voter.loginWithSigner(invite);
+    await voter.requestBlindBallot();
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    vi.mocked(publishOptionABlindIssuanceDm).mockClear();
+    vi.mocked(publishOptionABlindRequestAckDm).mockClear().mockImplementationOnce(async () => {
+      await hold;
+      return { eventId: "ack", successes: 1, failures: 0, relayResults: [] };
+    });
+    const delivery = coordinator.processPendingBlindRequests({ publishIssuances: true });
+    try {
+      await vi.waitFor(() => expect(publishOptionABlindRequestAckDm).toHaveBeenCalledOnce());
+      expect(publishOptionABlindIssuanceDm).toHaveBeenCalledOnce();
+      // A second request enters via manual processing while the first receipt is pending.
+      coordinator.addWhitelistNpub(otherNpub);
+      const second = new QuestionnaireOptionAVoterRuntime(signer(otherNpub), electionId);
+      await second.loginWithSigner((await coordinator.sendInvite(otherNpub, {
+        title: "Runtime", description: "Test", voteUrl: "https://example.org/vote",
+      })).invite);
+      const request = await second.requestBlindBallot();
+      const pending = coordinator.processPendingBlindRequests();
+      release();
+      await pending;
+      expect(readBlindIssuance(request.blindRequest!.requestId)?.invitedNpub).toBe(otherNpub);
+    } finally {
+      release();
+      await delivery;
+    }
   });
 
   it("redeems a code-only admission without a master-list number", async () => {

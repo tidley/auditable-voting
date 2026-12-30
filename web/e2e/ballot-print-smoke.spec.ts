@@ -22,8 +22,9 @@ test("paper ballots open as a separate printable and downloadable document", asy
   expect(await documentPage.evaluate(() => window.opener)).toBeNull();
   const ballots = documentPage.locator(".ballot-print");
   await expect(ballots).toHaveCount(2);
+  await expect(ballots.first()).toContainText('Marks on paper do not count');
   await expect(ballots.first().locator("code")).toHaveText(/^\d{5}-\d{5}$/);
-  await expect(ballots.first()).toContainText("includes all of: Raised beds; Tool library. Other selections are allowed.");
+  await expect(ballots.first()).toContainText("all of these for question 1: Raised beds; Tool library. Other choices are OK.");
   await expect(ballots.first()).toContainText("Otherwise leave blank.");
   await expect(documentPage.locator("body")).not.toContainText(/nsec|npub|Serial:/);
   await expect(documentPage.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /default-src 'none'/);

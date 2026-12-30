@@ -1673,6 +1673,8 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
       updatedAt: new Date().toISOString(),
     }, storagePassphrase ? { passphrase: storagePassphrase } : undefined);
     setVoterKeypair(nextKeypair);
+    // Fresh links supersede the initial load. Its cancelled callback cannot mark us ready.
+    setIdentityReady(true);
     setIdentityStatus(null);
     setBackupStatus(null);
     clearVoterSessionState({

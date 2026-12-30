@@ -6,7 +6,6 @@ import {
   DEFAULT_NOSTR_PUBLIC_RELAYS as SIMPLE_PUBLIC_RELAYS,
   NOSTR_PUBLIC_MIN_PUBLISH_INTERVAL_MS as SIMPLE_PUBLIC_MIN_PUBLISH_INTERVAL_MS,
   NOSTR_PUBLIC_PUBLISH_MAX_WAIT_MS as SIMPLE_PUBLIC_PUBLISH_MAX_WAIT_MS,
-  NOSTR_PUBLIC_PUBLISH_STAGGER_MS as SIMPLE_PUBLIC_PUBLISH_STAGGER_MS,
 } from "./nostrRelayConfig";
 import { normalizeRelaysRust, sha256HexRust } from "./wasm/auditableVotingCore";
 import type {
@@ -20,6 +19,9 @@ import {
   IMPLEMENTATION_KIND_QUESTIONNAIRE_SUBMISSION_DECISION,
 } from "./questionnaireProtocolConstants";
 import type { QuestionnaireBlindTokenScope } from "./questionnaireBlindToken";
+
+// Fan out a single vote promptly. Per-channel pacing still limits successive publishes.
+const BALLOT_RELAY_STAGGER_MS = 60;
 
 export const QUESTIONNAIRE_RESPONSE_BLIND_KIND = IMPLEMENTATION_KIND_QUESTIONNAIRE_RESPONSE_BLIND;
 export const QUESTIONNAIRE_RESPONSE_PROVISIONAL_KIND = IMPLEMENTATION_KIND_QUESTIONNAIRE_RESPONSE_PROVISIONAL;
@@ -144,7 +146,7 @@ async function publishEvent(input: {
   const publishTask = () => publishToRelaysStaggered(
       (relay) => pool.publish([relay], event, { maxWait: input.publishMaxWaitMs ?? SIMPLE_PUBLIC_PUBLISH_MAX_WAIT_MS })[0],
       relays,
-      { staggerMs: input.relayStaggerMs ?? SIMPLE_PUBLIC_PUBLISH_STAGGER_MS },
+      { staggerMs: input.relayStaggerMs ?? BALLOT_RELAY_STAGGER_MS },
     );
   const results = input.usePublishQueue === false
     ? await publishTask()
@@ -275,7 +277,7 @@ export async function publishQuestionnaireProvisionalResponsePublic(input: {
   const publishTask = () => publishToRelaysStaggered(
     (relay) => pool.publish([relay], event, { maxWait: input.publishMaxWaitMs ?? SIMPLE_PUBLIC_PUBLISH_MAX_WAIT_MS })[0],
     relays,
-    { staggerMs: input.relayStaggerMs ?? SIMPLE_PUBLIC_PUBLISH_STAGGER_MS },
+    { staggerMs: input.relayStaggerMs ?? BALLOT_RELAY_STAGGER_MS },
   );
   const results = input.usePublishQueue === false
     ? await publishTask()
@@ -624,7 +626,7 @@ export async function publishQuestionnaireSubmissionDecisionPublic(input: {
     () => publishToRelaysStaggered(
       (relay) => pool.publish([relay], event, { maxWait: SIMPLE_PUBLIC_PUBLISH_MAX_WAIT_MS })[0],
       relays,
-      { staggerMs: SIMPLE_PUBLIC_PUBLISH_STAGGER_MS },
+      { staggerMs: BALLOT_RELAY_STAGGER_MS },
     ),
     { channel: "questionnaire-submission-decision", minIntervalMs: SIMPLE_PUBLIC_MIN_PUBLISH_INTERVAL_MS },
   );

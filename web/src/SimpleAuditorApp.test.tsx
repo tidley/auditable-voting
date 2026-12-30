@@ -117,12 +117,12 @@ describe("SimpleAuditorApp", () => {
       makeResponseEntry(input.questionnaireId, "3"),
     ]);
     transportMocks.verifyQuestionnaireBlindResponseProofVerdicts.mockImplementation(async () => new Map([
-      ["submission_q_first_1", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
-      ["submission_q_first_2", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
-      ["submission_q_first_3", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
-      ["submission_q_second_1", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
-      ["submission_q_second_2", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
-      ["submission_q_second_3", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
+      ["response_q_first_1", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
+      ["response_q_first_2", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
+      ["response_q_first_3", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
+      ["response_q_second_1", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
+      ["response_q_second_2", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
+      ["response_q_second_3", { verdict: "valid" as const, reason: null, component: "questionnaire_blind_token_proof" as const }],
     ]));
     const { default: SimpleAuditorApp } = await import("./SimpleAuditorApp");
 
