@@ -55,6 +55,17 @@ afterEach(() => {
 });
 
 describe("SimpleAppShell invite-link login", () => {
+  it.each(["auditor", "voter"])("groups %s controls beside the menu", async role => {
+    window.history.pushState(null, "", "/?role=" + role);
+    const { default: SimpleAppShell } = await import("./SimpleAppShell");
+    const { container } = render(<SimpleAppShell />);
+    const bar = container.querySelector(".simple-role-switch-topbar");
+    expect(bar?.querySelector(".simple-account-menu-toggle")).toBeTruthy();
+    expect(bar?.contains(screen.getByRole("combobox", { name: "Language" }))).toBe(true);
+    expect(bar?.contains(screen.getByRole("link", { name: "How it works" }))).toBe(true);
+    expect(bar?.contains(screen.getByRole("button", { name: /Switch to .* theme/ }))).toBe(true);
+  });
+
   it("defaults the landing page to Observer with Observer first in the role order", async () => {
     const { default: SimpleAppShell } = await import("./SimpleAppShell");
 

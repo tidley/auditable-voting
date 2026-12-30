@@ -1158,11 +1158,12 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
 
   return (
     <div className={`simple-app-shell${role === "coordinator" ? " simple-app-shell-coordinator" : ""}`}>
-      {role !== "coordinator" ? <div className='simple-shell-controls'><LanguageSwitcher /></div> : null}
       {role === "coordinator" ? null : (
         <div className={`simple-role-switch-wrap${role === "auditor" ? " simple-auditor-topbar-wrap" : ""}`}>
           <div className='simple-role-switch-topbar'>
             {accountMenuControl}
+            <LanguageSwitcher />
+            {helpThemeControls}
             {role === "auditor" && auditorPage === "gallery" ? (
               <div id='simple-auditor-topbar-actions' className='simple-auditor-topbar-actions' />
             ) : null}
@@ -1220,9 +1221,11 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
           onFiltersMenuClose={() => setAccountMenuOpen(false)}
         />
       )}
-      <footer className='simple-app-version' aria-label='Help and theme'>
-        {helpThemeControls}
-      </footer>
+      {role === "coordinator" ? (
+        <footer className='simple-app-version' aria-label='Help and theme'>
+          {helpThemeControls}
+        </footer>
+      ) : null}
       {accountIdentityDialogOpen && accountIdentityNpub ? (
         <div
           className='simple-identity-qr-overlay simple-account-identity-overlay'

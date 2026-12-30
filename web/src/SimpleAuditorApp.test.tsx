@@ -56,6 +56,25 @@ afterEach(() => {
 });
 
 describe("SimpleAuditorApp", () => {
+  it("restricts languages to the selected round and restores the preferred language", async () => {
+    setupTransportMocks();
+    const first = makeDefinitionEntry("q_first", "First", 1_777_000_200);
+    first.definition.translations = { title: { en: "First", fr: "Premier", ta: "   " } };
+    transportMocks.fetchQuestionnaireDefinitions.mockResolvedValue([first, definitions[1]]);
+    const { LanguageProvider } = await import("./i18n/LanguageContext");
+    const { LanguageSwitcher } = await import("./i18n/LanguageSwitcher");
+    const { default: SimpleAuditorApp } = await import("./SimpleAuditorApp");
+    render(<LanguageProvider initialLocale="fr"><LanguageSwitcher /><SimpleAuditorApp /></LanguageProvider>);
+    const choices = () => Array.from(document.querySelectorAll<HTMLOptionElement>(".av-language-switcher option"), o => o.value);
+    await waitFor(() => expect(choices()).toEqual(["en", "fr"]));
+    expect(screen.getByLabelText("Round").textContent).toContain("Premier");
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("Round"), "definition_q_second");
+    await waitFor(() => expect(choices()).toEqual(["en"]));
+    await user.selectOptions(screen.getByLabelText("Round"), "definition_q_first");
+    await waitFor(() => expect(screen.getByLabelText("Round").textContent).toContain("Premier"));
+  });
+
   it("fetches responses for the newly selected round", async () => {
     const user = userEvent.setup();
     setupTransportMocks();

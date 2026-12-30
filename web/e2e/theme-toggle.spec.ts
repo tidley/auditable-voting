@@ -102,6 +102,19 @@ test('organiser footer fits when the draft fits, and stays reachable on short sc
   await expect(toggle).toBeInViewport({ ratio: 1 });
 });
 
+for (const role of ["voter", "auditor"]) {
+  test(role + " controls fit beside the menu on small screens", async ({ page }) => {
+    await installNostrRelay(page, new InMemoryNostrRelay());
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto("/?role=" + role + "&lang=ta");
+    const bar = page.locator(".simple-role-switch-topbar");
+    for (const selector of [".simple-account-menu-toggle", "select", "a", ".simple-theme-toggle"]) {
+      await expect(bar.locator(selector)).toBeInViewport({ ratio: 1 });
+    }
+    expect(await bar.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  });
+}
+
 test('theme toggle sits to the right of How it works without overlap', async ({ page }) => {
   await page.goto('/');
   for (const width of [1280, 375]) {

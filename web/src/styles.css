@@ -967,10 +967,57 @@ code {
 
 .simple-role-switch-topbar {
   width: 100%;
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
   gap: 12px;
+}
+
+.simple-role-switch-topbar > .av-ui-field {
+  width: 9rem;
+  max-width: 100%;
+}
+
+.simple-role-switch-topbar .av-language-switcher {
+  min-height: 44px;
+}
+
+.simple-role-switch-topbar .simple-help-theme {
+  max-width: 100%;
+}
+
+.simple-role-switch-topbar .simple-help-theme a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--simple-teal);
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .simple-role-switch-topbar {
+    gap: 6px 10px;
+  }
+
+  .simple-role-switch-topbar .simple-account-menu-wrap {
+    min-width: 0;
+    max-width: calc(100% - 9rem - 10px);
+  }
+
+  .simple-role-switch-topbar .simple-account-menu-toggle,
+  .simple-role-switch-topbar .av-ui-button-label {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .simple-role-switch-topbar .simple-account-menu-trigger-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .simple-auditor-topbar-wrap {

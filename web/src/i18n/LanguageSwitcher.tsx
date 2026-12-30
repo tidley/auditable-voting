@@ -17,7 +17,7 @@ const LOCALE_OPTIONS: Array<{ value: SupportedLocale; labelKey: "languageEnglish
  * Uses UiSelect from the design layer for consistent styling.
  */
 export function LanguageSwitcher() {
-  const { locale, setLocale } = useLocaleSafe();
+  const { locale, setLocale, languages } = useLocaleSafe();
 
   return (
     <UiSelect
@@ -26,7 +26,7 @@ export function LanguageSwitcher() {
       aria-label={t("languageLabel", locale)}
       selectClassName="av-language-switcher"
     >
-      {LOCALE_OPTIONS.map((opt) => (
+      {LOCALE_OPTIONS.filter(opt => languages[opt.value]).map((opt) => (
         <option key={opt.value} value={opt.value}>
           {t(opt.labelKey, locale)}
         </option>

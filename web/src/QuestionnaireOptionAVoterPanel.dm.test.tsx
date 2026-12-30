@@ -1789,6 +1789,21 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
     ]);
   });
 
+  it("only offers languages with usable ballot text", async () => {
+    storeCachedQuestionnaireDefinition({
+      schemaVersion: 1, eventType: "questionnaire_definition", responseMode: "blind_token",
+      questionnaireId: "q_languages", title: "Vote", createdAt: 1, openAt: 1, closeAt: 9999999999,
+      coordinatorPubkey: "npub1" + "b".repeat(58), coordinatorEncryptionPubkey: "npub1" + "b".repeat(58),
+      responseVisibility: "private", eligibilityMode: "open", allowMultipleResponsesPerPubkey: false,
+      questions: [{ questionId: "q1", type: "yes_no", prompt: "Proceed?", required: true,
+        translations: { prompt: { en: "Proceed?", fr: "Continuer ?", ta: ["bad"] } } as never }],
+    });
+    render(<LanguageProvider initialLocale="ta"><LanguageSwitcher /><QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_languages"]} /></LanguageProvider>);
+    const picker = await screen.findByRole("combobox", { name: "Language" }) as HTMLSelectElement;
+    expect(Array.from(picker.options, option => option.value)).toEqual(["en", "fr"]);
+    expect(picker.value).toBe("en");
+  });
+
   it("switches active Option A controls and translations without losing answers or showIf", async () => {
     const user = userEvent.setup();
     vi.spyOn(QuestionnaireOptionAVoterRuntime.prototype, "updateDraftResponses").mockImplementation(() => undefined);

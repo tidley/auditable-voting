@@ -29,7 +29,8 @@ import {
   type QuestionnaireResultSummary,
   type QuestionnaireStateEvent,
 } from "./questionnaireProtocol";
-import { resolveLocalised } from "./i18n/resolveLocale";
+import { resolveLocalised, translatedText } from "./i18n/resolveLocale";
+import { useLocaleSafe, useRoundLanguages } from "./i18n/LanguageContext";
 import { decryptQuestionnaireBlindResponseAnswers } from "./questionnaireResponsePublish";
 import {
   parseQuestionnaireBlindResponseEvent,
@@ -115,6 +116,7 @@ const AUDITOR_RESPONSE_AUTO_REFRESH_MS = 60_000;
 const AUDITOR_LIST_AUTO_REFRESH_MS = 120_000;
 
 type AuditorQuestionnaireEntry = {
+  translations?: QuestionnaireDefinition["translations"];
   questionnaireId: string;
   title: string;
   description: string;
@@ -435,6 +437,7 @@ export default function SimpleAuditorApp({
          const previousEntry = previousEntriesById.get(entry.event.id);
         entries.push({
           questionnaireId: id,
+          translations: entry.definition.translations,
           title: resolveLocalised(entry.definition.title, "en") || "Untitled questionnaire",
           description: resolveLocalised(entry.definition.description ?? "", "en"),
           coordinatorNpub,
@@ -695,6 +698,7 @@ export default function SimpleAuditorApp({
          return {
            ...entry,
            ...(definition ? {
+             translations: definition.translations,
              title: resolveLocalised(definition.title, "en") || "Untitled questionnaire",
              description: resolveLocalised(definition.description ?? "", "en"),
              coordinatorNpub: normalizeToNpub(definition.coordinatorPubkey),
@@ -1007,6 +1011,16 @@ export default function SimpleAuditorApp({
       ?? null,
     [questionnaires, selectedDefinitionEventId, selectedQuestionnaireId],
   );
+  useRoundLanguages(selectedQuestionnaire);
+  const { locale } = useLocaleSafe();
+  const displayQuestions = useMemo(() => selectedQuestionnaire?.questions.map(question => {
+    const prompt = resolveLocalised(translatedText(question.prompt, question.translations?.prompt), locale);
+    if (!("options" in question)) return { ...question, prompt };
+    const options = question.options.map(option => ({
+      ...option, label: resolveLocalised(translatedText(option.label, option.translations?.label), locale),
+    }));
+    return { ...question, prompt, options };
+  }) ?? [], [selectedQuestionnaire?.questions, locale]);
   const selectedDefinitionHistory = useMemo(
     () => questionnaires
       .filter((entry) => entry.questionnaireId === selectedQuestionnaireId)
@@ -1086,7 +1100,8 @@ export default function SimpleAuditorApp({
   }
 
   function formatRoundOptionLabel(entry: AuditorQuestionnaireEntry) {
-    return `${entry.title} · ${formatQuestionnaireDisplayId(entry.questionnaireId)} · organiser ${deriveActorDisplayId(entry.coordinatorNpub)} · ${formatQuestionnaireTime(entry.createdAt)} · ${entry.eventId.slice(0, 12)}`;
+    const title = resolveLocalised(translatedText(entry.title, entry.translations?.title), locale);
+    return `${title} · ${formatQuestionnaireDisplayId(entry.questionnaireId)} · organiser ${deriveActorDisplayId(entry.coordinatorNpub)} · ${formatQuestionnaireTime(entry.createdAt)} · ${entry.eventId.slice(0, 12)}`;
   }
 
   function formatDefinitionHistoryOptionLabel(entry: AuditorQuestionnaireEntry, index: number) {
@@ -1261,8 +1276,8 @@ export default function SimpleAuditorApp({
         <QuestionnaireResultsDashboard
           questionnaire={selectedQuestionnaire ? {
             questionnaireId: selectedQuestionnaire.questionnaireId,
-            title: selectedQuestionnaire.title,
-            description: selectedQuestionnaire.description,
+            title: resolveLocalised(translatedText(selectedQuestionnaire.title, selectedQuestionnaire.translations?.title), locale),
+            description: resolveLocalised(translatedText(selectedQuestionnaire.description, selectedQuestionnaire.translations?.description), locale),
             createdAt: selectedQuestionnaire.createdAt,
             openAt: selectedQuestionnaire.openAt,
             closeAt: selectedQuestionnaire.closeAt,
@@ -1270,7 +1285,7 @@ export default function SimpleAuditorApp({
             resultPublishedAt: selectedQuestionnaire.resultPublishedAt,
             state: selectedLiveState ?? selectedQuestionnaire.state,
             resultPack: selectedResultSummary?.resultPack ?? null,
-            questions: selectedQuestionnaire.questions,
+            questions: displayQuestions,
           } : null}
           questionSummaries={displayedQuestionSummaries}
           resultHash={selectedResultSummary?.resultHash ?? null}

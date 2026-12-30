@@ -42,7 +42,7 @@ import {
   type QuestionnaireDefinition,
 } from "./questionnaireProtocol";
 import { resolveLocalised, translatedText } from "./i18n/resolveLocale";
-import { useLocaleSafe, useTSafe } from "./i18n/LanguageContext";
+import { useLocaleSafe, useRoundLanguages, useTSafe } from "./i18n/LanguageContext";
 import { t as uiText } from "./i18n/uiStrings";
 import type { SupportedLocale } from "./i18n/types";
 import { mergeQuestionnaireRelayHints } from "./questionnaireRelays";
@@ -991,6 +991,12 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
       ?? normaliseQuestionnaireBallotGroup(inviteContext.invite?.ballotGroup)
       ?? normaliseQuestionnaireBallotGroup(inviteContext.ballotGroup)
       ?? normaliseQuestionnaireBallotGroup(snapshot?.privateInviteBallotGroup);
+  const languageDefinition = questionnaireDefinition?.questionnaireId === currentQuestionnaireId
+    ? questionnaireDefinition : currentDefinition;
+  useRoundLanguages(!settingsMode && languageDefinition ? {
+    ...languageDefinition,
+    questions: filterQuestionsForBallotGroup(languageDefinition.questions, activeBallotGroup),
+  } : null);
   const perQuestionMode = questionnaireUsesPerQuestionCredentials(currentDefinition);
   const persistedProxyCredential = Boolean(snapshot?.blindBallotPlan);
   const credentialCount = persistedProxyCredential ? 2 : questionnaireCredentialsPerVoter(currentDefinition);
