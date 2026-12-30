@@ -3833,6 +3833,12 @@ code {
 .simple-organiser-step-number { display: inline-flex; justify-content: center; align-items: center; width: 24px; height: 24px; flex-shrink: 0; border: 1px solid var(--simple-border-strong); border-radius: 50%; font-variant-numeric: tabular-nums; font-size: .8rem; }
 .simple-organiser-next { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding: 24px 0; margin-top: 24px; border-top: 1px solid var(--simple-border); }
 .simple-organiser-next > :only-child { margin-left: auto; }
+.simple-prepare-next { justify-content: flex-end; align-items: center; }
+.simple-prepare-next > .simple-voter-note { flex-basis: 100%; margin: 0; text-align: end; }
+.simple-prepare-next > .av-ui-button { min-height: 44px; max-width: 100%; white-space: normal; }
+@media (max-width: 480px) {
+  .simple-prepare-next > .av-ui-button { flex: 1 1 0; min-width: 0; padding-inline: 8px; overflow-wrap: anywhere; }
+}
 .simple-organiser-preview-tools { margin-top: 24px; }
 .simple-coordinator-page [hidden] { display: none !important; }
 .simple-coordinator-page > .simple-voter-tab-panel:focus { outline: none; }

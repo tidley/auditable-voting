@@ -9123,6 +9123,7 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
               onQuestionnaireRelaysInputChange={setQuestionnaireRelaysInput}
               onConfigureQuestionnaireRelays={openQuestionnaireRelaySettings}
               onConfigureWorker={openQuestionnaireProxy}
+              onNextGuardian={() => selectTab("proxy")}
               onWorkerDelegationChange={handleWorkerDelegationChange}
               onPublishedDefinitionChange={handlePublishedDefinitionChange}
               guardianInbox={guardianInbox}
@@ -9557,18 +9558,17 @@ export default function SimpleCoordinatorApp({ accountMenu, onOpenObserver }: Si
             </div>
           </section>
         ) : null}
-        {activeTab === 'configure' || activeTab === 'proxy' || activeTab === 'participants' ? (
+        {activeTab === 'proxy' || activeTab === 'participants' ? (
           <nav className='simple-organiser-next' aria-label={t("nextStep")}>
-            {activeTab !== 'configure' ? <UiButton icon='chevronLeft' className='simple-voter-secondary' onPress={() => {
+            <UiButton icon='chevronLeft' className='simple-voter-secondary' onPress={() => {
               if (activeTab === 'proxy') selectTab('configure');
               else if (participantNavSection === 'voters') selectTab('proxy');
               else setParticipantNavSection('voters');
-            }}>{t('actionBack')}: {activeTab === 'proxy' ? t('prepare') : participantNavSection === 'voters' ? t('guardian') : t('readinessVoters')}</UiButton> : null}
+            }}>{t('actionBack')}: {activeTab === 'proxy' ? t('prepare') : participantNavSection === 'voters' ? t('guardian') : t('readinessVoters')}</UiButton>
             {activeTab !== 'participants' || participantNavSection === 'voters' ? <UiButton icon='chevronRight' className='simple-voter-secondary' onPress={() => {
-              if (activeTab === 'configure') { selectTab('proxy'); }
-              else if (activeTab === 'proxy') { setParticipantNavSection('voters'); selectTab('participants'); }
+              if (activeTab === 'proxy') { setParticipantNavSection('voters'); selectTab('participants'); }
               else setParticipantNavSection('results');
-            }}>{activeTab === 'proxy' && sidebarSignal.connectionTone === 'sent' ? t('addVoters') : `${t('actionNext')}: ${activeTab === 'configure' ? t('guardian') : activeTab === 'proxy' ? t('readinessVoters') : t('results')}`}</UiButton> : null}
+            }}>{activeTab === 'proxy' && sidebarSignal.connectionTone === 'sent' ? t('addVoters') : `${t('actionNext')}: ${activeTab === 'proxy' ? t('readinessVoters') : t('results')}`}</UiButton> : null}
           </nav>
         ) : null}
         <InviteQrOverlay preview={expandedInviteQr} onClose={closeExpandedInviteQr} />

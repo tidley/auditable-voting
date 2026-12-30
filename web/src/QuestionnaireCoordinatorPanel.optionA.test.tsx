@@ -1881,6 +1881,9 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       JSON.stringify({ questionnaireId, title: definition.title, questions: definition.questions, delegationMode: "browser_only" }));
     const close = vi.fn();
     vi.mocked(subscribeOptionAWorkerStatusDms).mockReturnValue(close);
+    vi.mocked(publishOptionAWorkerElectionConfigDm).mockResolvedValueOnce({
+      eventId: "no-config-ack", successes: 0, failures: 1, relayResults: [],
+    });
     vi.mocked(publishWorkerDelegationCertificate).mockRejectedValueOnce(new Error("Relay unavailable"));
     render(<QuestionnaireCoordinatorPanel view='build' buildPage='proxy' coordinatorNpub={coordinatorNpub} coordinatorNsec={coordinatorNsec} />);
     await waitFor(() => expect(subscribeOptionAWorkerStatusDms).toHaveBeenCalled());
@@ -1906,9 +1909,21 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
       expect(publishOptionAWorkerDelegationDm).toHaveBeenCalledTimes(attempt - 1);
       await new Promise((resolve) => setTimeout(resolve, 5));
       act(() => receive({ ...online, heartbeatAt: new Date().toISOString() }));
+      if (attempt === 1) {
+        const retry = await screen.findByRole("button", { name: "Retry configuration" });
+        expect(screen.getByText("No relay acknowledged the encrypted round configuration.")).toBeTruthy();
+        expect(publishWorkerDelegationCertificate).not.toHaveBeenCalled();
+        expect(loadStoredWorkerDelegation(questionnaireId)?.publicationPending).toBe(true);
+        fireEvent.click(retry);
+        await waitFor(() => expect(publishWorkerDelegationCertificate).toHaveBeenCalledTimes(1));
+        expect(publishOptionAWorkerDelegationDm).toHaveBeenCalledTimes(1);
+        const calls = vi.mocked(publishOptionAWorkerElectionConfigDm).mock.calls;
+        expect(calls[1][0].snapshot.delegationId).toBe(calls[0][0].snapshot.delegationId);
+        expect(calls[1][0].snapshot.configVersion).toBeGreaterThan(calls[0][0].snapshot.configVersion);
+      }
       await waitFor(() => expect(connection.textContent).toBe(attempt === 1 ? "Setup failed" : "Configuration sent"));
       expect(connection.closest("[data-tone]")?.getAttribute("data-tone")).toBe(attempt === 1 ? "error" : "sent");
-      expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledTimes(attempt);
+      expect(publishOptionAWorkerElectionConfigDm).toHaveBeenCalledTimes(attempt + 1);
       expect(publishWorkerDelegationCertificate).toHaveBeenCalledTimes(attempt);
       expect(loadStoredWorkerDelegation(questionnaireId)?.publicationPending).toBe(attempt === 1);
       if (attempt === 2) expect(screen.queryByText("Confirm configuration")).toBeNull();
@@ -2286,6 +2301,6 @@ describe("QuestionnaireCoordinatorPanel option_a mode", () => {
     });
     // The first button unmounts while sending. Retry through the current control.
     fireEvent.click(await screen.findByRole("button", { name: "Confirm configuration" }));
-    expect(await screen.findByText("Audit proxy configuration could not reach any relay.")).toBeTruthy();
+    expect(await screen.findByText("No relay acknowledged the encrypted round configuration.")).toBeTruthy();
   });
 });

@@ -171,6 +171,7 @@ type QuestionnaireCoordinatorPanelProps = {
   onQuestionnaireRelaysInputChange?: (value: string) => void;
   onConfigureQuestionnaireRelays?: () => void;
   onConfigureWorker?: (questionnaireId: string) => void;
+  onNextGuardian?: () => void;
   onWorkerDelegationChange?: (delegation: WorkerDelegationCertificate | null) => void;
   onIssuerStatusChange?: (status: IssuerStatus) => void;
   onPublishedDefinitionChange?: (published: boolean) => void;
@@ -1963,6 +1964,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
   const autoConfirmWorkerKeyRef = useRef<string | null>(null);
   const autoConfirmWorkerInFlightRef = useRef(false);
   const [guardianFailed, setGuardianFailed] = useState(false);
+  const [unconfirmedConfig, setUnconfirmedConfig] = useState<string | null>(null);
   const [configuringGuardian, setConfiguringGuardian] = useState(false);
   const [quickStart, setQuickStart] = useState<{ target: string; copiedAt: number } | null>(null);
   const [coordinatorNpub, setCoordinatorNpub] = useState("");
@@ -1971,6 +1973,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
   useEffect(() => {
     setQuickStart(null);
     setGuardianFailed(false);
+    setUnconfirmedConfig(null);
     autoConfirmWorkerKeyRef.current = null;
   }, [guardianTarget]);
   const { isCopied: isCopyLabelActive, showCopied: showCopyLabel } = useTransientCopiedLabel();
@@ -2014,6 +2017,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
   const [definitionPublishStartedAt, setDefinitionPublishStartedAt] = useState<string | null>(null);
   const [definitionPublishSucceededAt, setDefinitionPublishSucceededAt] = useState<string | null>(null);
   const [isDefinitionPublishInFlight, setIsDefinitionPublishInFlight] = useState(false);
+  const [previewGuardian, setPreviewGuardian] = useState(false);
   const [statePublishDiagnostic, setStatePublishDiagnostic] = useState<QuestionnairePublishDiagnostic>({
     attempted: false,
     succeeded: false,
@@ -2210,6 +2214,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     : null;
   const selectedQuestionnaireIsKnownPublished = selectedQuestionnaireHasPublishedSignal;
   const publishedDefinition = selectedQuestionnaireIsKnownPublished;
+  useEffect(() => setPreviewGuardian(false), [questionnaireId, publishedDefinition]);
   useEffect(() => {
     props.onPublishedDefinitionChange?.(publishedDefinition);
   }, [props.onPublishedDefinitionChange, publishedDefinition]);
@@ -4789,6 +4794,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     definitionEventIdOverride?: string | null;
     definitionHashOverride?: string | null;
     forceConfigSync?: boolean;
+    retryConfigFor?: string;
     onSending?: () => void;
   }) {
     const electionId = questionnaireId.trim();
@@ -4958,7 +4964,15 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     }
     try {
       if (!canReuseActiveDelegation || options?.forceConfigSync) options?.onSending?.();
-      const dmResult = canReuseActiveDelegation && !options?.forceConfigSync ? null : await publishOptionAWorkerDelegationDm({
+      if (options?.retryConfigFor) {
+        const current = loadStoredWorkerDelegation(electionId);
+        if (!canReuseActiveDelegation || options.retryConfigFor !== delegation.delegationId
+          || current?.activeDelegation?.delegationId !== delegation.delegationId
+          || current.lastRevocation?.delegationId === delegation.delegationId) {
+          throw new Error("Guardian selection changed. Check this round before retrying.");
+        }
+      }
+      const dmResult = canReuseActiveDelegation && (!options?.forceConfigSync || options.retryConfigFor) ? null : await publishOptionAWorkerDelegationDm({
         signer: createSignerService(),
         recipientNpub: workerNpub,
         delegation,
@@ -5095,7 +5109,9 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           });
         }
         if (configDmResult.successes === 0) {
-          throw new Error("Audit proxy configuration could not reach any relay.");
+          stillCurrent();
+          setUnconfirmedConfig(delegation.delegationId);
+          throw new Error(t("guardianConfigUnconfirmed"));
         }
         const current = stillCurrent();
         if (current.lastConfigVersion === workerElectionConfigSnapshot.configVersion) {
@@ -5141,14 +5157,17 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
   }
 
   const guardianConfigKey = [guardianTarget, delegatedWorkerCapabilities.join(",")].join(":");
-  async function confirmGuardian(manual: boolean) {
+  async function confirmGuardian(manual: boolean, retryConfigFor?: string) {
     if (autoConfirmWorkerInFlightRef.current) return;
     autoConfirmWorkerInFlightRef.current = true;
     autoConfirmWorkerKeyRef.current = guardianConfigKey;
     setGuardianFailed(false);
+    setUnconfirmedConfig(null);
+    setStatus(null);
     setQuickStart(null);
     try {
       if (!await delegateToWorker({
+        retryConfigFor,
         forceConfigSync: manual || quickStartAt !== null,
         onSending: () => setConfiguringGuardian(true),
       })) {
@@ -5346,6 +5365,16 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     });
   }, [props.setupFocusSignal, props.setupFocusTarget, titleReady]);
 
+  const goLiveButton = !publishedDefinition && (
+    <UiButton icon='uploadLine' className='simple-voter-primary' isDisabled={!canPublishDraft || isDefinitionPublishInFlight}
+      onPress={() => {
+        setPreviewGuardian(false);
+        setIsDefinitionPublishInFlight(true);
+        void publishDefinition().finally(() => setIsDefinitionPublishInFlight(false));
+      }}>
+      {isDefinitionPublishInFlight ? t("actionGoingLive") : t("actionGoLive")}
+    </UiButton>
+  );
   const hasParticipantsNotice = Boolean((publishValidation && !publishValidation.valid) || statusNotice);
   const showEmptyRosterRoundNotice = showNewRoundPublishOnly && !props.canApplyAdmissionsOnPublish;
   const hasBuildSideActions = Boolean(
@@ -6328,9 +6357,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                     <li className={descriptionReady ? "is-ready" : ""}><UiIcon name='check' />{t("voteDescription")}</li>
                     <li className={questions.length > 0 && questions.every(isQuestionDraftValid) ? "is-ready" : ""}><UiIcon name='check' />{questions.length} {questions.length === 1 ? t("voterQuestion") : t("questions")}</li>
                   </ul>
-                  <UiButton icon='uploadLine' className='simple-voter-primary' isDisabled={!canPublishDraft || isDefinitionPublishInFlight} onPress={() => void publishDefinition()}>
-                    {isDefinitionPublishInFlight ? t("actionGoingLive") : t("actionGoLive")}
-                  </UiButton>
+                  {!props.onNextGuardian && goLiveButton}
                 </section>
               ) : null}
 
@@ -6403,6 +6430,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                       <p className='simple-voter-note'>{!selectedQuestionnaireIsKnownPublished ? t("guardianGoLive")
                         : connectionTone === 'active' ? t("guardianProcessing")
                         : connectionTone === 'sent' ? t("guardianAddVoters")
+                        : guardianFailed && unconfirmedConfig ? t("guardianKeepRunning")
                         : guardianFailed ? t("guardianCheck")
                         : configuringGuardian || awaitingQuickStart ? t("guardianWait")
                         : quickStartAt ? t("guardianRetry")
@@ -6410,11 +6438,17 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                         : t("guardianCheck")}</p>
                       {paperWarning ? <p className='simple-voter-note'>{paperWarning}</p> : null}
                       {isProxyBuildPage && guardianFailed ? statusNotice : null}
+                      {isProxyBuildPage && guardianFailed && unconfirmedConfig && (
+                        <UiButton icon='refresh' className='simple-voter-primary'
+                          onPress={() => void confirmGuardian(true, unconfirmedConfig)}>
+                          {t("guardianRetryConfig")}
+                        </UiButton>
+                      )}
                       {workerStatusNotice ? <p className='simple-voter-note' role='status'>{t(workerStatusNotice)}</p> : null}
                     </div>
                   </div>
-                  <details key={guardianConfigured ? "restart" : "setup"} className='simple-organiser-disclosure guardian-setup' open={!guardianConfigured}>
-                    <summary>{guardianConfigured ? t("guardianRestart") : t("guardianStart")}</summary>
+                  <details key={guardianConfigured ? "restart" : "setup"} className='simple-organiser-disclosure guardian-setup' open={!guardianConfigured && !(guardianFailed && unconfirmedConfig)}>
+                    <summary>{guardianConfigured || guardianOnline ? t("guardianRestart") : t("guardianStart")}</summary>
                       <p className='simple-voter-note'>{t("guardianRun")}</p>
                       <div className='simple-delegate-launch-controls'>
                         <UiSelect
@@ -6689,6 +6723,22 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           </div>
         </div>
       </section>
+      {props.onNextGuardian && !isProxyBuildPage && (
+        <nav className='simple-organiser-next simple-prepare-next' aria-label={t("nextStep")}>
+          {previewGuardian && !publishedDefinition && (
+            <p className='simple-voter-note' role='status'>{t("guardianDraftHint")}</p>
+          )}
+          {goLiveButton}
+          <UiButton icon='chevronRight' iconPosition='end' className='simple-voter-secondary'
+            isDisabled={isDefinitionPublishInFlight}
+            onPress={() => {
+              if (publishedDefinition || previewGuardian) props.onNextGuardian?.();
+              else setPreviewGuardian(true);
+            }}>
+            {previewGuardian && !publishedDefinition ? t("guardianPreview") : `${t("actionNext")}: ${t("guardian")}`}
+          </UiButton>
+        </nav>
+      )}
       {publishConfirmDialog}
     </>
   );
