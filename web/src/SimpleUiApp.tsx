@@ -1,3 +1,4 @@
+import { useTSafe } from "./i18n/LanguageContext";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { generateSecretKey, getPublicKey, nip19, type NostrEvent } from "nostr-tools";
 import { decodeNsec, deriveNpubFromNsec, isValidNpub } from "./nostrIdentity";
@@ -449,6 +450,7 @@ type SimpleUiAppProps = {
 };
 
 export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
+  const t = useTSafe();
   const [voterKeypair, setVoterKeypair] = useState<SimpleVoterKeypair | null>(null);
   const [identityReady, setIdentityReady] = useState(false);
   const [voterId, setVoterId] = useState<string>("pending");
@@ -3205,13 +3207,13 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
   return (
     <main className='simple-voter-shell'>
       <section className='simple-voter-page'>
-        {signerNpub ? <p className='simple-voter-note simple-signed-in-note'>Signed in as {signerNpub}</p> : null}
+        {signerNpub ? <p className='simple-voter-note simple-signed-in-note'>{t("signedInAs")} {signerNpub}</p> : null}
         {signerStatus && signerStatus !== `Signed in as ${signerNpub}.` ? <p className='simple-voter-note'>{signerStatus}</p> : null}
         {props.showSectionTabs !== false ? (
           <div
             className='simple-voter-tabs'
             role='tablist'
-            aria-label='Voter sections'
+            aria-label={t("voterSections")}
           >
             <UiButton
               icon='search'
@@ -3220,7 +3222,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
               className={`simple-voter-tab${activeTab === 'configure' ? ' is-active' : ''}`}
               onPress={() => selectTab('configure')}
             >
-              Join
+              {t("joinLabel")}
             </UiButton>
             <UiButton
               icon='clipboard'
@@ -3229,7 +3231,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
               className={`simple-voter-tab${activeTab === 'vote' ? ' is-active' : ''}`}
               onPress={() => selectTab('vote')}
             >
-              Vote
+              {t("tabVote")}
             </UiButton>
             <UiButton
               icon='message'
@@ -3238,7 +3240,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
               className={`simple-voter-tab${activeTab === 'messages' ? ' is-active' : ''}`}
               onPress={() => selectTab('messages')}
             >
-              Messages
+              {t("tabMessages")}
             </UiButton>
             <UiButton
               icon='settings'
@@ -3247,7 +3249,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
               className={`simple-voter-tab${activeTab === 'settings' ? ' is-active' : ''}`}
               onPress={() => selectTab('settings')}
             >
-              Settings
+              {t("tabSettings")}
             </UiButton>
           </div>
         ) : null}
@@ -3256,10 +3258,10 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
           <section
             className='simple-voter-tab-panel'
             role='tabpanel'
-            aria-label='Join'
+            aria-label={t("joinLabel")}
           >
             <div className='simple-voter-field-stack simple-voter-field-stack-tight'>
-              <h4 className='simple-voter-section-title'>Request invite from organiser</h4>
+              <h4 className='simple-voter-section-title'>{t("joinRequest")}</h4>
               <div className='simple-voter-add-row simple-voter-add-row-with-scan'>
                 <UiTextField
                   inputClassName='simple-voter-input simple-voter-input-inline'
@@ -3276,7 +3278,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
                         addCoordinatorInput();
                       }
                     },
-                    placeholder: 'Organiser identity (npub1...)',
+                    placeholder: t("joinHint"),
                   }}
                 />
                 <UiButton
@@ -3285,7 +3287,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
                   onPress={addCoordinatorInput}
                   isDisabled={!coordinatorDraftIsValid}
                 >
-                  Request invite
+                  {t("inviteRequest")}
                 </UiButton>
                 <UiButton
                   icon='qr'
@@ -3295,21 +3297,21 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
                     setCoordinatorScannerActive(true);
                   }}
                 >
-                  Scan QR
+                  {t("scanQR")}
                 </UiButton>
                 <UiButton
                   icon='refresh'
                   className='simple-voter-secondary simple-voter-check-invites-button'
                   onPress={() => void checkQuestionnaireInvites()}
                 >
-                  Check invites
+                  {t("checkInvites")}
                 </UiButton>
               </div>
               <SimpleQrScanner
                 active={coordinatorScannerActive}
                 onDetected={handleCoordinatorScanDetected}
                 onClose={() => setCoordinatorScannerActive(false)}
-                prompt='Point the camera at an organiser npub QR code.'
+                prompt={t("scanOrganiser")}
               />
               {coordinatorScannerStatus ? (
                 <p className='simple-voter-note'>{coordinatorScannerStatus}</p>
@@ -3321,7 +3323,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
                       <TokenFingerprint tokenId={value} compact showQr={false} hideMetadata />
                       <div className='simple-coordinator-card-copy'>
                         <p className='simple-coordinator-card-title'>
-                          Organiser {index + 1}
+                          {t("roleOrganiser")} {index + 1}
                         </p>
                         <p
                           className='simple-coordinator-card-meta'
@@ -3335,7 +3337,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
                         iconOnly
                         className='simple-coordinator-card-remove'
                         onPress={() => removeCoordinatorInput(index)}
-                        aria-label={`Remove organiser ${index + 1}`}
+                        aria-label={t("removeOrganiser").replace("{n}", String(index + 1))}
                       />
                     </li>
                   ))}
@@ -3353,7 +3355,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
                     configuredCoordinatorTargets.length === 0
                   }
                 >
-                  Vote
+                  {t("tabVote")}
                 </UiButton>
               </div>
             ) : questionnaireVoteReady && coordinatorsHaveBeenNotified ? (
@@ -3367,7 +3369,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
                     configuredCoordinatorTargets.length === 0
                   }
                 >
-                  Vote
+                  {t("tabVote")}
                 </UiButton>
               </div>
             ) : showRetryUnresponsiveButton ? (
@@ -3394,7 +3396,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
         <section
           className='simple-voter-tab-panel'
           role='tabpanel'
-          aria-label='Vote'
+          aria-label={t("tabVote")}
           hidden={activeTab !== 'vote'}
           aria-hidden={activeTab !== 'vote'}
         >
@@ -3420,7 +3422,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
                 {knownRounds.length > 1 ? (
                   <div className='simple-voter-round-picker'>
                     <UiSelect
-                      label='Round'
+                      label={t("observerRound")}
                       id='simple-live-round'
                       selectClassName='simple-voter-input'
                       value={effectiveLiveVoteSession.votingId}
@@ -3489,7 +3491,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
                   className='simple-vote-status-card'
                   aria-label='Vote status'
                 >
-                  <h3 className='simple-vote-status-title'>Status</h3>
+                  <h3 className='simple-vote-status-title'>{t("statusLabel")}</h3>
                   <ul className='simple-vote-status-list'>
                     <li
                       className={
@@ -3576,7 +3578,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
                             <table className='simple-voter-table'>
                               <thead>
                                 <tr>
-                                  <th scope='col'>Vote</th>
+                                  <th scope='col'>{t("tabVote")}</th>
                                   {configuredCoordinatorTargets.map(
                                     (coordinatorNpub, index) => (
                                       <th key={coordinatorNpub} scope='col'>
@@ -3637,7 +3639,7 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
           <section
             className='simple-voter-tab-panel'
             role='tabpanel'
-            aria-label='Messages'
+            aria-label={t("tabMessages")}
           >
             <SimpleMessagesPanel
               role='voter'
@@ -3652,12 +3654,12 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
           <section
             className='simple-voter-tab-panel'
             role='tabpanel'
-            aria-label='Settings'
+            aria-label={t("tabSettings")}
           >
             <SimpleIdentityPanel
               npub={activeVoterNpub}
               nsec={signerNpub ? '' : (voterKeypair?.nsec ?? '')}
-              title='Identity'
+              title={t("identityLabel")}
               onRestoreNsec={restoreIdentity}
               onLogin={() => void loginWithSigner()}
               restoreMessage={identityStatus}
@@ -3689,16 +3691,16 @@ export default function SimpleUiApp(props: SimpleUiAppProps = {}) {
                 onBackToJoin={() => setActiveTab("configure")}
               />
             ) : null}
-            <section className='simple-settings-card' aria-label='Relay hint settings'>
-              <h3 className='simple-voter-question'>Relay hints</h3>
+            <section className='simple-settings-card' aria-label={t("relayHintsSetting")}>
+              <h3 className='simple-voter-question'>{t("relayHints")}</h3>
               <UiSwitch
                 className='simple-settings-toggle'
-                label='Enable NIP-65 relay hints'
+                label={t("enableNip65")}
                 isSelected={nip65Enabled}
                 onChange={setNip65Enabled}
               />
               <p className='simple-voter-note'>
-                Disabled by default. Turn this on only if you want to publish and use NIP-65 inbox/outbox relay hints.
+                {t("nip65Help")}
               </p>
             </section>
             <SimpleRelayPanel />

@@ -577,10 +577,8 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
   const newIdentityConfirmShortId = newIdentityConfirmRole === role && accountIdentityNpub
     ? deriveActorDisplayId(accountIdentityNpub)
     : "";
-  const gatewayContinueLabel = useMemo(() => {
-    const hasSignerIdentity = gatewaySignerNpub.trim().length > 0;
-    return `${hasSignerIdentity ? "Login" : "Continue"} as ${gatewayRoleTitle}`;
-  }, [gatewayRoleTitle, gatewaySignerNpub]);
+  const gatewayContinueLabel = t(gatewaySignerNpub.trim() ? "loginRole" : "continueRole", locale)
+    .replace("{role}", gatewayRoleTitle);
 
   function confirmNewIdentity() {
     if (!newIdentityConfirmRole || typeof window === "undefined") {
@@ -767,7 +765,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
         <div className='simple-shell-controls'>
           <LanguageSwitcher />
         </div>
-        <section className='simple-login-gateway' aria-label='Login and role selection'>
+        <section className='simple-login-gateway' aria-label={t("roleLogin", locale)}>
           <div className='simple-login-brand'>
             <div className='simple-login-brand-mark' aria-hidden='true'>
               <TokenFingerprint tokenId='auditable-voting' compact showQr={false} hideMetadata />
@@ -778,7 +776,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
           </div>
 
           <label className='simple-voter-label simple-login-role-label'>{t("selectRoleLabel", locale)}</label>
-          <div className='simple-role-switch simple-role-switch-login' role='tablist' aria-label='Role selection'>
+          <div className='simple-role-switch simple-role-switch-login' role='tablist' aria-label={t("roleTabs", locale)}>
             {ROLE_OPTIONS.map((option) => (
               <UiButton
                 key={option.role}
@@ -819,7 +817,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
                   setGatewayAdvancedOpen(false);
                 }}
               >
-                Enter nsec
+                {t("enterNsecLabel", locale)}
               </UiButton>
               <UiButton
                 icon='settings'
@@ -853,7 +851,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
               />
               <div className='simple-login-actions'>
                 <UiButton icon='login' className='simple-voter-primary' onPress={() => void continueFromGateway()}>
-                  Continue with nsec
+                  {t("nsecContinue", locale)}
                 </UiButton>
               </div>
             </section>
@@ -881,7 +879,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
                   className='simple-voter-secondary'
                   onPress={() => void prepareAmberConnectLinks()}
                 >
-                  Show nostr-connect QR
+                  {t("connectQR", locale)}
                 </UiButton>
               </div>
               {gatewaySignerNpub ? <p className='simple-voter-note'>Signer: {gatewaySignerNpub}</p> : null}
@@ -898,9 +896,9 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
           ) : null}
           {gatewayStatus ? <p className='simple-voter-note'>{gatewayStatus}</p> : null}
         </section>
-        <footer className='simple-app-version' aria-label='App version'>
+        <footer className='simple-app-version' aria-label={t("appVersionLabel", locale)}>
           <span>v{SIMPLE_APP_VERSION}</span>
-          <a href='demo.html' target='_blank' rel='noopener noreferrer'>Start demo — offline sandbox</a>
+          <a href='demo.html' target='_blank' rel='noopener noreferrer'>{t("demoLink", locale)}</a>
           {helpThemeControls}
         </footer>
       </div>
@@ -1034,7 +1032,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
             <div
               className='simple-role-switch simple-role-switch-menu-inline'
               role='tablist'
-              aria-label='Simple role switch'
+              aria-label={t("roleSwitch", locale)}
             >
               {ACCOUNT_MENU_ROLE_OPTIONS.map((option) => (
                 <UiButton
@@ -1093,7 +1091,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
                   </div>
                 ) : null}
                 {!accountIdentityNpub ? (
-                  <p className='simple-voter-note simple-account-menu-note'>Identity is loading.</p>
+                  <p className='simple-voter-note simple-account-menu-note'>{t("identityLoadingHint", locale)}</p>
                 ) : null}
               </div>
             </>
@@ -1121,7 +1119,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
                 onClick={() => setAccountMenuOpen(false)}
               >
                 <MenuIcon name='book' />
-                <span>Offline demo sandbox</span>
+                <span>{t("offlineLink", locale)}</span>
               </a>
               <p className='simple-account-menu-version'>v{SIMPLE_APP_VERSION}</p>
             </div>
@@ -1158,11 +1156,12 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
 
   return (
     <div className={`simple-app-shell${role === "coordinator" ? " simple-app-shell-coordinator" : ""}`}>
-      {role !== "coordinator" ? <div className='simple-shell-controls'><LanguageSwitcher /></div> : null}
       {role === "coordinator" ? null : (
         <div className={`simple-role-switch-wrap${role === "auditor" ? " simple-auditor-topbar-wrap" : ""}`}>
           <div className='simple-role-switch-topbar'>
             {accountMenuControl}
+            <LanguageSwitcher />
+            {helpThemeControls}
             {role === "auditor" && auditorPage === "gallery" ? (
               <div id='simple-auditor-topbar-actions' className='simple-auditor-topbar-actions' />
             ) : null}
@@ -1220,9 +1219,11 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
           onFiltersMenuClose={() => setAccountMenuOpen(false)}
         />
       )}
-      <footer className='simple-app-version' aria-label='Help and theme'>
-        {helpThemeControls}
-      </footer>
+      {role === "coordinator" ? (
+        <footer className='simple-app-version' aria-label={t("helpTheme", locale)}>
+          {helpThemeControls}
+        </footer>
+      ) : null}
       {accountIdentityDialogOpen && accountIdentityNpub ? (
         <div
           className='simple-identity-qr-overlay simple-account-identity-overlay'
@@ -1235,18 +1236,18 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
             icon='cancel'
             className='simple-identity-qr-overlay-close'
             onPress={() => setAccountIdentityDialogOpen(null)}
-            aria-label='Close npub QR preview'
+            aria-label={t("closeIdentityQR", locale)}
           >
-            Close
+            {t("actionClose", locale)}
           </UiButton>
           <div
             className='simple-identity-qr-overlay-card simple-account-identity-overlay-card'
             onClick={(event) => event.stopPropagation()}
           >
             <div className='simple-account-identity-overlay-copy'>
-              <p className='simple-account-menu-kicker'>{roleLabel(role, locale)} identity</p>
+              <p className='simple-account-menu-kicker'>{t("roleIdentity", locale).replace("{role}", roleLabel(role, locale))}</p>
               <h2 className='simple-voter-section-title'>
-                QR code
+                {t("qrCodeLabel", locale)}
               </h2>
               <code className='simple-account-identity-full-npub'>{accountIdentityNpub}</code>
             </div>
@@ -1279,7 +1280,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
             iconOnly
             className='simple-identity-qr-overlay-close simple-new-identity-confirm-close'
             onPress={() => setNewIdentityConfirmRole(null)}
-            aria-label='Cancel new identity'
+            aria-label={t("cancelIdentity", locale)}
           />
           <div
             className='simple-identity-qr-overlay-card simple-new-identity-confirm-card'
@@ -1289,21 +1290,21 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
               <MenuIcon name='key-refresh' />
             </div>
             <div className='simple-new-identity-confirm-copy'>
-              <p className='simple-account-menu-kicker'>New {newIdentityConfirmLabel} identity</p>
-              <h2 id='new-identity-confirm-title' className='simple-voter-section-title'>Are you sure?</h2>
+              <p className='simple-account-menu-kicker'>{t("newRoleIdentity", locale).replace("{role}", newIdentityConfirmLabel)}</p>
+              <h2 id='new-identity-confirm-title' className='simple-voter-section-title'>{t("confirmIdentity", locale)}</h2>
               <p id='new-identity-confirm-description' className='simple-voter-note'>
-                Make sure you have backed up this profile if you intend to use it again.
+                {t("backupWarning", locale)}
               </p>
               {newIdentityConfirmShortId ? (
                 <p className='simple-new-identity-confirm-current'>
-                  Current profile <strong>{newIdentityConfirmShortId}</strong>
+                  {t("currentProfile", locale)} <strong>{newIdentityConfirmShortId}</strong>
                 </p>
               ) : null}
               <div className='simple-new-identity-confirm-warning'>
                 <span className='simple-new-identity-confirm-warning-icon' aria-hidden='true'>i</span>
                 <div>
-                  <p>This action cannot be undone.</p>
-                  <span>Creating a new identity replaces the current local profile for this role.</span>
+                  <p>{t("undoWarning", locale)}</p>
+                  <span>{t("replaceWarning", locale)}</span>
                 </div>
               </div>
             </div>
@@ -1314,7 +1315,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
                 className='simple-voter-secondary'
                 onPress={() => setNewIdentityConfirmRole(null)}
               >
-                Cancel
+                {t("actionCancel", locale)}
               </UiButton>
               <UiButton
                 icon={isCopyLabelActive("new-identity-backup") ? "check" : "download"}
@@ -1336,7 +1337,7 @@ function SimpleAppShellInner({ initialRole = "auditor" }: SimpleAppShellProps) {
                 className='simple-voter-primary simple-new-identity-confirm-primary'
                 onPress={confirmNewIdentity}
               >
-                Create new identity
+                {t("createIdentity", locale)}
               </UiButton>
             </div>
             {newIdentityBackupStatus ? (

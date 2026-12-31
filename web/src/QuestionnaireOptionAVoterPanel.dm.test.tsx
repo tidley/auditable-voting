@@ -72,6 +72,7 @@ vi.mock("./questionnaireInvite", () => ({
     }
     return url.toString();
   },
+  takeEmailAdmission: () => "",
   parseInviteFromUrl: () => {
     const params = new URLSearchParams(window.location.search);
     const electionId = (params.get("q") ?? params.get("election_id") ?? params.get("questionnaire") ?? "").trim() || null;
@@ -1789,6 +1790,21 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
     ]);
   });
 
+  it("only offers languages with usable ballot text", async () => {
+    storeCachedQuestionnaireDefinition({
+      schemaVersion: 1, eventType: "questionnaire_definition", responseMode: "blind_token",
+      questionnaireId: "q_languages", title: "Vote", createdAt: 1, openAt: 1, closeAt: 9999999999,
+      coordinatorPubkey: "npub1" + "b".repeat(58), coordinatorEncryptionPubkey: "npub1" + "b".repeat(58),
+      responseVisibility: "private", eligibilityMode: "open", allowMultipleResponsesPerPubkey: false,
+      questions: [{ questionId: "q1", type: "yes_no", prompt: "Proceed?", required: true,
+        translations: { prompt: { en: "Proceed?", fr: "Continuer ?", ta: ["bad"] } } as never }],
+    });
+    render(<LanguageProvider initialLocale="ta"><LanguageSwitcher /><QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_languages"]} /></LanguageProvider>);
+    const picker = await screen.findByRole("combobox", { name: "Language" }) as HTMLSelectElement;
+    expect(Array.from(picker.options, option => option.value)).toEqual(["en", "fr"]);
+    expect(picker.value).toBe("en");
+  });
+
   it("switches active Option A controls and translations without losing answers or showIf", async () => {
     const user = userEvent.setup();
     vi.spyOn(QuestionnaireOptionAVoterRuntime.prototype, "updateDraftResponses").mockImplementation(() => undefined);
@@ -2427,13 +2443,13 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
       lastUpdatedAt: "2026-04-18T00:01:00.000Z",
     });
 
-    render(<QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_submitted_marker"]} localVoterNpub={localVoterNpub} />);
+    render(<LanguageProvider initialLocale="en"><LanguageSwitcher /><QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_submitted_marker"]} localVoterNpub={localVoterNpub} /></LanguageProvider>);
 
-    const receiptRegion = await screen.findByRole("region", { name: "Vote receipt details" });
+    const receiptRegion = await screen.findByRole("region", { name: "Vote reference details" });
     expect(within(receiptRegion).getByRole("img", { name: "Anonymous voting identity" })).toBeTruthy();
     expect(within(receiptRegion).queryByLabelText(/Expand QR for token/i)).toBeNull();
     expect(within(receiptRegion).queryByText("QR code")).toBeNull();
-    expect(screen.getByText("Vote receipt")).toBeTruthy();
+    expect(screen.getByText("Vote reference")).toBeTruthy();
     expect(within(receiptRegion).queryByText(/Waiting for/i)).toBeNull();
     expect(within(receiptRegion).getByText("Lookup keys")).toBeTruthy();
     expect(within(receiptRegion).queryByText("Anonymous npub")).toBeNull();
@@ -2451,9 +2467,17 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
     expect(within(receiptRegion).getByText("submission_submitted_marker")).toBeTruthy();
     expect(within(receiptRegion).getByText("Anonymous identity npub")).toBeTruthy();
     expect(within(receiptRegion).getByText("npub1" + "r".repeat(58))).toBeTruthy();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Language" }), "fr");
+    expect(screen.getByText("Référence du vote")).toBeTruthy();
+    expect(within(receiptRegion).getByText("Clés de recherche")).toBeTruthy();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Langue" }), "ta");
+    expect(screen.getByText("வாக்குக் குறிப்பு")).toBeTruthy();
+    expect(within(receiptRegion).getByText("தேடல் விசைகள்")).toBeTruthy();
+    expect(within(receiptRegion).getByText("RRR-RRR")).toBe(anonymousNpub);
+    expect(within(receiptRegion).getByText(deriveIdentityWords("npub1" + "r".repeat(58)))).toBe(finderWords);
   });
 
-  it("shows the other proxy vote receipt underneath", async () => {
+  it("shows the other proxy vote reference underneath", async () => {
     const localVoterNpub = "npub1" + "p".repeat(58);
     const coordinatorNpub = "npub1" + "b".repeat(58);
     const firstResponseNpub = "npub1" + "f".repeat(58);
@@ -2582,8 +2606,8 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
 
     render(<QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_proxy_receipt"]} localVoterNpub={localVoterNpub} />);
 
-    const receiptRegion = await screen.findByRole("region", { name: "Vote receipt details" });
-    const otherReceipts = within(receiptRegion).getByLabelText("Other proxy vote receipts");
+    const receiptRegion = await screen.findByRole("region", { name: "Vote reference details" });
+    const otherReceipts = within(receiptRegion).getByLabelText("Other proxy vote references");
     expect(within(otherReceipts).getByText("Separate vote 2")).toBeTruthy();
     expect(within(otherReceipts).getByText(deriveIdentityWords(secondResponseNpub))).toBeTruthy();
     expect(within(otherReceipts).getByText("SSS-SSS")).toBeTruthy();
@@ -2696,7 +2720,22 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
 
     const { container } = render(<QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_grouped_complete"]} localVoterNpub={localVoterNpub} />);
 
+    expect(await screen.findByText("Question 2 of 2")).toBeTruthy();
+    const reference = container.querySelector<HTMLDetailsElement>(".simple-vote-receipt-dropdown")!;
+    expect(reference.open).toBe(true);
+    const yes = screen.getByRole("button", { name: "Yes" });
+    const initialAnswer = yes.getAttribute("aria-pressed");
+    await userEvent.click(yes);
+    expect(await screen.findByText("Vote already submitted")).toBeTruthy();
+    expect(yes.getAttribute("aria-pressed")).toBe(initialAnswer);
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByText("Vote already submitted")).toBeNull();
+    yes.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByText("Vote already submitted")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /Previous/ }));
     expect(await screen.findByText("Question 1 of 2")).toBeTruthy();
+    expect(screen.queryByText("Vote already submitted")).toBeNull();
     const progress = screen.getByLabelText("Question progress");
     expect(within(progress).getByText("Submitted")).toBeTruthy();
     expect(container.querySelector(".simple-questionnaire-voter-heading")?.textContent).not.toContain("Submitted");
@@ -2711,7 +2750,7 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
     expect(screen.getByRole("button", { name: "View results" })).toBeTruthy();
     expect(screen.queryByText("This vote is not ready to submit yet. Check that every required answer is complete.")).toBeNull();
     expect(screen.queryByText("Questionnaire results")).toBeNull();
-    const receiptRegion = await screen.findByRole("region", { name: "Vote receipt details" });
+    const receiptRegion = await screen.findByRole("region", { name: "Vote reference details" });
     expect(within(receiptRegion).queryByText("Second grouped question")).toBeNull();
     expect(within(receiptRegion).getByText("Submitted")).toBeTruthy();
     expect(within(receiptRegion).getByRole("img", { name: "Anonymous voting identity" })).toBeTruthy();
@@ -3446,7 +3485,9 @@ describe("QuestionnaireOptionAVoterPanel DM retrieval", () => {
     render(<QuestionnaireOptionAVoterPanel announcedQuestionnaireIds={["q_per_question_identity"]} localVoterNpub={localVoterNpub} />);
 
     expect(screen.queryByRole("region", { name: "Current question ballot IDs" })).toBeNull();
-    const receiptRegion = await screen.findByRole("region", { name: "Vote receipt details" });
+    const receiptRegion = await screen.findByRole("region", { name: "Vote reference details" });
+    await waitFor(() => expect(receiptRegion.closest("details")?.open).toBe(true));
+    await userEvent.click(screen.getByRole("button", { name: /Previous/ }));
     await userEvent.click(within(receiptRegion).getByText("Advanced details"));
     expect(within(receiptRegion).getByText("submission_question_one")).toBeTruthy();
     expect(within(receiptRegion).getByText(firstResponseNpub)).toBeTruthy();

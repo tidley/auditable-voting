@@ -28,9 +28,9 @@ provider delivery; see [`docs/otp-delivery.md`](otp-delivery.md).
    results and updates the table's **Delivery** column.
 2. Review or edit imported records in the table. **Add row** and **Remove**
    cover records absent from the file. **Export** before generation downloads
-   the resident contact CSV; after generation it downloads the sensitive
+   the resident contact CSV. After generation **Export codes** downloads the sensitive
    exact-code bundle.
-3. Select **Set defaults** to apply a 24-hour future expiry, or use the date
+3. Check the prefilled expiry. Choose **Use 24 hours** to reset it or use the date
    picker to choose another local expiry. The browser converts it to an ISO UTC
    timestamp.
 4. Generate admissions in one batch. `createPaperBallotAdmissionSheet()` creates
@@ -52,7 +52,7 @@ provider delivery; see [`docs/otp-delivery.md`](otp-delivery.md).
    resident, including the questionnaire title, public voter link, master-list
    number, formatted code, readable UTC expiry and numbered redemption steps. The
    **Delivery** column updates from the response.
-8. If the companion is unavailable, **Export** the sensitive bundle and use the
+8. If the companion is unavailable, select **Export codes** for the sensitive bundle and use the
    CLI fallback. Results imported through the same **Import** control carry
    status only, not contact details or codes.
 

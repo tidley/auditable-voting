@@ -967,10 +967,57 @@ code {
 
 .simple-role-switch-topbar {
   width: 100%;
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
   gap: 12px;
+}
+
+.simple-role-switch-topbar > .av-ui-field {
+  width: 9rem;
+  max-width: 100%;
+}
+
+.simple-role-switch-topbar .av-language-switcher {
+  min-height: 44px;
+}
+
+.simple-role-switch-topbar .simple-help-theme {
+  max-width: 100%;
+}
+
+.simple-role-switch-topbar .simple-help-theme a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--simple-teal);
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .simple-role-switch-topbar {
+    gap: 6px 10px;
+  }
+
+  .simple-role-switch-topbar .simple-account-menu-wrap {
+    min-width: 0;
+    max-width: calc(100% - 9rem - 10px);
+  }
+
+  .simple-role-switch-topbar .simple-account-menu-toggle,
+  .simple-role-switch-topbar .av-ui-button-label {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .simple-role-switch-topbar .simple-account-menu-trigger-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .simple-auditor-topbar-wrap {
@@ -3786,8 +3833,20 @@ code {
 .simple-organiser-step-number { display: inline-flex; justify-content: center; align-items: center; width: 24px; height: 24px; flex-shrink: 0; border: 1px solid var(--simple-border-strong); border-radius: 50%; font-variant-numeric: tabular-nums; font-size: .8rem; }
 .simple-organiser-next { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding: 24px 0; margin-top: 24px; border-top: 1px solid var(--simple-border); }
 .simple-organiser-next > :only-child { margin-left: auto; }
+.simple-prepare-next { justify-content: flex-end; align-items: center; }
+.simple-prepare-next > .simple-voter-note { flex-basis: 100%; margin: 0; text-align: end; }
+.simple-prepare-next > .av-ui-button { min-height: 44px; max-width: 100%; align-self: stretch; white-space: normal; }
+.simple-prepare-next > .simple-voter-primary { min-width: 164px; }
+@media (max-width: 480px) {
+  .simple-prepare-next > .av-ui-button { flex: 1 1 0; min-width: 0; padding-inline: 8px; overflow-wrap: anywhere; }
+}
 .simple-organiser-preview-tools { margin-top: 24px; }
 .simple-coordinator-page [hidden] { display: none !important; }
+.simple-coordinator-page > .simple-voter-tab-panel {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
 .simple-coordinator-page > .simple-voter-tab-panel:focus { outline: none; }
 
 .simple-questionnaire-editor-section {
@@ -5680,6 +5739,13 @@ input.simple-paper-code-character {
   text-align: right;
 }
 
+.simple-provisional-count {
+  display: block;
+  font-size: .9rem;
+  color: var(--simple-muted);
+  font-weight: 500;
+}
+
 .simple-session-live-status-value {
   color: var(--simple-text);
   font-size: 1.18rem;
@@ -7317,7 +7383,18 @@ input.simple-paper-code-character {
 }
 
 .simple-session-invites .simple-collapsible-header {
+  flex-wrap: wrap;
   margin-bottom: 12px;
+}
+
+.simple-session-invites .simple-collapsible-header-action,
+.simple-session-invites .simple-admitted-voters-heading {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.simple-session-invites .simple-admitted-voter-count-header {
+  white-space: normal;
 }
 
 .simple-session-invites .simple-collapsible-body {
@@ -8595,12 +8672,14 @@ input.simple-paper-code-character {
 }
 
 .simple-vote-receipt-body {
+  container: vote-reference / inline-size;
   gap: 16px;
 }
 
 .simple-vote-receipt-finder {
+  grid-area: keys;
   display: grid;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -8613,47 +8692,38 @@ input.simple-paper-code-character {
   text-transform: uppercase;
 }
 
-.simple-vote-receipt-finder .simple-identity-words-badge {
-  display: inline;
-  color: var(--simple-teal);
-  font-size: clamp(1.28rem, 3vw, 1.72rem);
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  line-height: 1.05;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
-}
-
-.simple-vote-receipt-finder .simple-vote-receipt-copy-line-identity strong {
+.simple-vote-receipt-copy-line .simple-identity-words-badge,
+.simple-vote-receipt-copy-line-identity strong {
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--simple-text);
-  font-size: clamp(1.25rem, 3vw, 1.8rem);
+  font-family: inherit;
+  font-size: clamp(1.125rem, 2.5vw, 1.375rem);
   font-weight: 700;
   letter-spacing: 0;
-  line-height: 1;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
 .simple-vote-receipt-identity-panel {
   display: grid;
-  grid-template-columns: minmax(150px, 0.72fr) minmax(220px, 1fr);
-  gap: 28px;
+  grid-template-areas: "marker keys submitted";
+  grid-template-columns: 104px minmax(0, 1fr) auto;
+  gap: 12px 24px;
   align-items: center;
   min-width: 0;
-  padding: 2px 0 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--slate-tint-350);
 }
 
 .simple-vote-receipt-marker {
+  grid-area: marker;
   justify-items: start;
 }
 
-.simple-vote-receipt-marker-labels {
-  grid-template-columns: minmax(0, 118px);
-  justify-content: start;
-  text-align: center;
-}
-
 .simple-vote-receipt-marker-meta {
+  grid-area: submitted;
   display: grid;
   align-content: center;
   gap: 16px;
@@ -8733,8 +8803,9 @@ input.simple-paper-code-character {
   justify-self: start;
 }
 
-.simple-vote-receipt-copy-line-words {
-  align-items: baseline;
+.simple-vote-receipt-finder .simple-vote-receipt-copy-line {
+  justify-self: start;
+  gap: 6px;
 }
 
 .simple-vote-receipt-copy-button {
@@ -9191,17 +9262,13 @@ input.simple-paper-code-character {
 }
 
 .simple-vote-receipt-marker > .token-fingerprint .token-fingerprint-symbols {
-  grid-template-columns: minmax(0, 118px);
+  grid-template-columns: minmax(0, 1fr);
   justify-content: start;
   gap: 0;
 }
 
 .simple-vote-receipt-marker > .token-fingerprint .token-fingerprint-symbols::after {
   display: none;
-}
-
-.simple-vote-receipt-marker > .token-fingerprint .token-fingerprint-grid {
-  justify-self: start;
 }
 
 .simple-vote-receipt-proxy-list {
@@ -9265,16 +9332,59 @@ input.simple-paper-code-character {
   min-width: 0;
 }
 
-.simple-vote-receipt-proxy-card-copy .simple-identity-words-badge {
-  color: var(--simple-teal);
+.simple-vote-receipt-proxy-card-copy .simple-identity-words-badge,
+.simple-vote-receipt-proxy-card-copy .simple-vote-receipt-copy-line-identity strong {
   font-size: 1rem;
-  font-weight: 700;
 }
 
-.simple-vote-receipt-proxy-card-copy .simple-vote-receipt-copy-line-identity strong {
+.guardian-download {
+  display: inline-block;
+  color: var(--simple-teal);
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}
+
+.simple-vote-locked-notice {
+  position: fixed;
+  z-index: 1000;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(28rem, calc(100vw - 24px));
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 10px 14px 16px;
+  border: 1px solid var(--simple-border-strong);
+  border-inline-start: 4px solid var(--simple-teal);
+  border-radius: 14px;
+  background: var(--simple-surface);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 22%);
+  color: var(--simple-teal);
+}
+
+.simple-vote-locked-notice [role="status"] {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  color: var(--simple-soft);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.simple-vote-locked-notice strong {
   color: var(--simple-text);
-  font-size: 0.96rem;
-  font-weight: 700;
+  font-size: 1rem;
+}
+
+.simple-vote-locked-notice .av-ui-button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 
 .simple-ballot-details-card {
@@ -9471,9 +9581,10 @@ input.simple-paper-code-character {
 .simple-questionnaire-yes-no-choice {
   justify-content: center;
   min-height: 80px;
-  padding: 0 26px;
+  padding: 8px clamp(8px, 3vw, 26px);
   border-radius: 12px;
-  font-size: 1.02rem;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
   font-weight: 700;
 }
 
@@ -9556,7 +9667,8 @@ input.simple-paper-code-character {
   border-radius: 12px;
   background: var(--simple-surface);
   color: var(--simple-text);
-  font-size: 1.02rem;
+  font-size: 1.2rem;
+  overflow-wrap: anywhere;
   font-weight: 400;
   line-height: 1.5;
   cursor: pointer;
@@ -9699,6 +9811,11 @@ input.simple-paper-code-character {
   background: var(--accent-tint-100);
   outline: 1px solid var(--accent-tint-360);
   outline-offset: 0;
+}
+
+.simple-questionnaire-rank-add-option,
+.simple-questionnaire-rank-selected-option {
+  font-size: 1.2rem;
 }
 
 .simple-questionnaire-rank-selected-option {
@@ -9844,12 +9961,6 @@ input.simple-paper-code-character {
     padding-bottom: 10px;
   }
 
-  .simple-vote-receipt-identity-panel {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-    padding-bottom: 10px;
-  }
-
   .simple-vote-receipt-identity-copy {
     gap: 10px;
   }
@@ -9900,6 +10011,31 @@ input.simple-paper-code-character {
 
   .simple-vote-receipt-proxy-card-heading span {
     text-align: left;
+  }
+}
+
+.simple-vote-receipt-marker > .token-fingerprint .token-fingerprint-grid {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+@container vote-reference (max-width: 40rem) {
+  .simple-vote-receipt-identity-panel {
+    grid-template-areas:
+      "marker keys"
+      "marker submitted";
+    grid-template-columns: 104px minmax(0, 1fr);
+    column-gap: 16px;
+  }
+}
+
+@container vote-reference (max-width: 26rem) {
+  .simple-vote-receipt-identity-panel {
+    grid-template-areas:
+      "keys keys"
+      "marker submitted";
+    grid-template-columns: 76px minmax(0, 1fr);
   }
 }
 
@@ -11095,7 +11231,10 @@ input.simple-paper-code-character {
   justify-content: flex-start;
 }
 
-.simple-identity-qr-button {
+.av-ui-button.simple-identity-qr-button {
+  width: fit-content;
+  height: auto;
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -15264,6 +15403,10 @@ body.demo-page .demo-workspace {
   flex-shrink: 0;
 }
 
+.simple-app-shell-coordinator .simple-help-theme {
+  padding: 8px 16px;
+}
+
 /* Sun/moon control shared by every entrypoint, beside How it works. */
 .simple-theme-toggle {
   position: static;
@@ -15307,13 +15450,53 @@ body.demo-page .demo-workspace {
   margin-top: 12px;
 }
 
+.simple-delivery-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+
+.simple-delivery-panel .simple-voter-note {
+  color: var(--simple-muted);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.simple-delivery-panel .delivery-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.05rem;
+  color: var(--simple-text);
+  margin: 0;
+}
+
+.delivery-step:not(:first-child) {
+  border-top: 1px solid var(--simple-border);
+  padding-top: 16px;
+}
+
+.simple-delivery-panel .simple-voter-action-row {
+  flex-wrap: wrap;
+  margin: 0;
+  gap: 10px;
+}
+
+.simple-delivery-panel .simple-voter-field {
+  min-width: 0;
+}
+
 .simple-resident-table {
+  overflow-wrap: normal;
   width: 100%;
   border-collapse: collapse;
   font-size: 14px;
 }
 
 .simple-resident-table-wrap {
+  container: residents / inline-size;
+  min-width: 0;
   max-width: 100%;
   overflow-x: auto;
 }
@@ -15324,8 +15507,10 @@ body.demo-page .demo-workspace {
   padding: 8px 10px;
 }
 
-.simple-delivery-panel .simple-resident-table td:nth-child(3) .simple-voter-input {
-  min-width: 190px;
+@container residents (width > 68rem) {
+  .simple-delivery-panel .simple-resident-table input[type="email"] {
+    min-width: 190px;
+  }
 }
 
 .simple-delivery-panel .simple-resident-table .simple-voter-input:disabled {
@@ -15335,16 +15520,152 @@ body.demo-page .demo-workspace {
 
 .simple-delivery-panel .simple-delivery-transport {
   width: auto;
-  min-width: 220px;
+  max-width: 100%;
+  min-width: min(220px, 100%);
   margin-bottom: 0;
 }
 
 .simple-resident-table th,
 .simple-resident-table td {
-  border: 1px solid var(--surface-table-shell, #08111b);
-  padding: 6px 10px;
+  border-bottom: 1px solid var(--simple-border);
+  padding: 10px 8px;
   text-align: left;
   vertical-align: middle;
+}
+
+.simple-resident-table :is(th, button, code) {
+  white-space: nowrap;
+  word-break: normal;
+}
+
+.simple-resident-table td > span {
+  overflow-wrap: anywhere;
+}
+
+.resident-languages {
+  min-inline-size: 0;
+  padding: 6px 0 0;
+  margin: 0;
+  border: none;
+}
+
+.resident-languages legend {
+  padding: 0;
+  font-weight: 650;
+}
+
+.resident-languages > div,
+.resident-languages label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.resident-languages > div {
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-bottom: 6px;
+}
+
+.resident-languages input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--simple-teal);
+}
+
+.resident-copy {
+  margin-block-start: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.resident-copy textarea.simple-voter-input {
+  min-width: 0;
+  width: 100%;
+  height: auto;
+}
+
+.resident-email-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  border-block-end: 1px solid var(--simple-border);
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+}
+
+.simple-resident-table .resident-remove {
+  text-align: right;
+}
+
+@container residents (max-width: 68rem) {
+  .simple-resident-table,
+  .simple-resident-table tbody {
+    display: block;
+  }
+
+  .simple-resident-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+
+  .simple-resident-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+
+  .simple-resident-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    padding: 14px;
+    border: 1px solid var(--simple-border);
+    border-radius: 14px;
+    gap: 12px 16px;
+  }
+
+  .simple-resident-table td {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .simple-resident-table td[data-label]::before {
+    content: attr(data-label);
+    font-weight: 650;
+    color: var(--simple-text);
+  }
+
+  .simple-delivery-panel .simple-resident-table td .simple-voter-input {
+    width: 100%;
+    min-width: 0;
+    font-size: 1rem;
+  }
+
+  .simple-resident-table .resident-remove {
+    grid-column: 1 / -1;
+    justify-items: end;
+  }
+}
+
+@container residents (max-width: 34rem) {
+  .simple-resident-table tr {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+
+  .simple-resident-table .simple-voter-secondary {
+    min-height: 44px;
+  }
 }
 
 .simple-resident-issued {

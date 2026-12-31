@@ -3,6 +3,7 @@ import { webcrypto } from "node:crypto";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LanguageProvider } from "../i18n/LanguageContext";
 import DeliveryPanel, { batchDefaultExpiry, emailVoterUrl } from "./DeliveryPanel";
 import type { QuestionnaireDefinition } from "../questionnaireProtocol";
 import type { SignerService } from "../services/signerService";
@@ -67,8 +68,8 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     expect(document.querySelectorAll("input[type='file']")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Import" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Set defaults" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    expect(screen.queryByLabelText("Code expiry")).toBeNull();
 
     await importCsv(VALID_CSV);
     expect(await screen.findByText("2 residents imported.")).toBeTruthy();
@@ -85,6 +86,11 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(VALID_CSV);
 
+    const firstRow = screen.getByRole("table", { name: "Residents" }).querySelector("tbody tr")!;
+    expect(Array.from(firstRow.querySelectorAll("td[data-label]"), cell => cell.getAttribute("data-label")))
+      .toEqual(["Number", "Name", "Email", "Phone"]);
+    expect(screen.queryByText("Not generated")).toBeNull();
+    expect(screen.queryByText("Not sent")).toBeNull();
     const name = screen.getByLabelText("Name for row resident-row-1");
     await userEvent.clear(name);
     await userEvent.type(name, "Alicia Smith");
@@ -107,7 +113,7 @@ describe("Resident email admission", () => {
     const props = makeProps();
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(VALID_CSV);
-    await userEvent.click(screen.getByRole("button", { name: "Set defaults" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use 24 hours" }));
     expect(await screen.findByText("Default expiry set to 24 hours from now.")).toBeTruthy();
     expect((screen.getByLabelText("Code expiry") as HTMLInputElement).value).not.toBe("");
     expect(screen.getByRole("table", { name: "Residents" }).querySelectorAll("tbody tr")).toHaveLength(2);
@@ -139,14 +145,26 @@ describe("Resident email admission", () => {
     expect(props.onAdmissionsChanged).toHaveBeenCalledOnce();
     expect((screen.getByLabelText("Email for row resident-row-1") as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByLabelText("Code expiry") as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByRole("button", { name: "Set defaults" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Use 24 hours" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Add row" })).toHaveProperty("disabled", true);
 
+    expect(screen.queryByRole("button", { name: /Remove resident row/ })).toBeNull();
     const row = screen.getByLabelText("Code for resident 101");
     expect(within(row).getByText("•••••-•••••")).toBeTruthy();
     expect(within(row).queryByText(/^[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}$/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Copy email · alice@example.org" }));
+    const message = vi.mocked(navigator.clipboard.writeText).mock.calls[0][0];
+    expect(message).toContain("Hello Alice Smith");
+    expect(message).toContain("Resident vote");
+    expect(message).toContain(emailVoterUrl(AUTO_REQUEST_INVITE_URL));
+    expect(message).toContain(" UTC");
+    expect(message).not.toMatch(/Bob|@|request_ballot|auto_request/);
+    expect(within(row).getByText("•••••-•••••")).toBeTruthy();
+    expect(screen.getAllByText("Not sent")).toHaveLength(2);
     await userEvent.click(within(row).getByRole("button", { name: "Reveal code for resident 101" }));
     const code = within(row).getByText(/^[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}$/).textContent;
+    expect(message).toContain(`#admission_code=${code!.replace("-", "")}`);
+    expect(message).not.toContain("Admission code:");
     expect(screen.getByLabelText("Code for resident 102").textContent).toContain("•••••-•••••");
     await userEvent.click(within(row).getByRole("button", { name: "Copy code for resident 101" }));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(code));
@@ -163,7 +181,7 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv([CSV_HEADER, '101,alice@example.org,,"Smith, Alice"', "102,bob@example.org,,Bob Jones"].join("\n"));
     await generateAdmissions();
-    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export codes" }));
 
     const csv = await latestCsv();
     const lines = csv.split("\n");
@@ -225,6 +243,53 @@ describe("Resident email admission", () => {
     expect(submittedBody.bundleCsv).toBe(bundle);
   });
 
+  it("defaults to the organiser language, supports combinations, and resets to the default", async () => {
+    const props = makeProps();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(<LanguageProvider initialLocale="fr"><DeliveryPanel {...props} runtime={props.runtime as never} /></LanguageProvider>);
+    await importCsv([
+      "masters_list_number,email,phone,name,code,expires_at,questionnaire_title,vote_url",
+      `101,a@example.org,,Alice,1212121212,2099-01-01T00:00:00.000Z,Test,${VOTER_URL}`,
+    ].join("\n"));
+    const fr = await screen.findByLabelText("Français");
+    expect(fr).toHaveProperty("checked", true);
+    expect(fr).toHaveProperty("disabled", true);
+    expect(screen.getByLabelText("English")).toHaveProperty("checked", false);
+    await userEvent.click(screen.getByLabelText("தமிழ்"));
+    await userEvent.click(screen.getByRole("button", { name: /a@example.org/ }));
+    const message = writeText.mock.calls[0][0];
+    expect(message).toContain("Demander un bulletin");
+    expect(message).toContain("வாக்குச்சீட்டு கோரு");
+    expect(message).not.toContain("Request ballot");
+    await userEvent.click(screen.getByRole("button", { name: "Tout sélectionner" }));
+    expect(screen.getByLabelText("English")).toHaveProperty("checked", true);
+    await userEvent.click(screen.getByRole("button", { name: "Utiliser ma langue" }));
+    expect(fr).toHaveProperty("checked", true);
+    expect(screen.getByLabelText("தமிழ்")).toHaveProperty("checked", false);
+  });
+
+  it("copies only the selected exported row and allows manual selection without clipboard access", async () => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    const props = makeProps();
+    render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
+    await importCsv([
+      "masters_list_number,email,phone,name,code,expires_at,questionnaire_title,vote_url",
+      `101,a@example.org,,Alice,1212121212,2099-01-01T00:00:00.000Z,Test,${VOTER_URL}`,
+      `102,b@example.org,,"Jones, Bob",0987654321,2099-01-02T12:35:00.000Z,"Round, two",${VOTER_URL}`,
+    ].join("\n"));
+    await userEvent.click(await screen.findByRole("button", { name: "Copy email · b@example.org" }));
+    const body = screen.getByRole("textbox", { name: /Select and copy/ }) as HTMLTextAreaElement;
+    expect(body.value).toContain("Jones, Bob");
+    expect(body.value).toContain("Round, two");
+    expect(body.value).toContain("#admission_code=0987654321");
+    expect(body.value).toMatch(/2 January 2099.*12:35 UTC/);
+    expect(body.value).not.toMatch(/Alice|12121|example\.org/);
+    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByRole("textbox", { name: /Select and copy/ })).toBeNull();
+    expect(props.runtime.addPaperBallotAdmissions).not.toHaveBeenCalled();
+  });
+
   it("does not generate without a published questionnaire or future expiry", async () => {
     const props = makeProps();
     render(<DeliveryPanel {...props} runtime={props.runtime as never} definition={null} />);
@@ -251,6 +316,7 @@ describe("Resident email admission", () => {
       if (String(input) === "/__email/send") {
         const body = JSON.parse(String(init?.body));
         expect(body.transport).toBe("smtp");
+        expect(body.languages).toEqual(["en"]);
         expect(body.bundleCsv).toContain("questionnaire_title");
         expect(body.bundleCsv).toContain("Resident vote");
         expect(body.bundleCsv).toContain("alice@example.org");
@@ -290,7 +356,7 @@ describe("Resident email admission", () => {
     await generateAdmissions();
     expect(await screen.findByText(/Sender offline/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Send emails" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Export codes" })).toBeTruthy();
   });
 
   it("shows cashu cost, daily-cap and not-attempted status from the local sender", async () => {
@@ -400,7 +466,7 @@ describe("Resident email admission", () => {
     let submittedAuthorization = "";
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) === "https://relay.test/health") {
-        return { ok: true, json: async () => ({ service: "auditable-voting-email-relay", version: 1, transports: ["smtp"], maxRecipients: 1000, auth: "nip98" }) };
+        return { ok: true, json: async () => ({ service: "auditable-voting-email-relay", version: 1, transports: ["smtp"], maxRecipients: 1000, emailLanguages: ["en", "fr", "ta"], auth: "nip98" }) };
       }
       if (String(input) === "https://relay.test/send") {
         submittedBody = JSON.parse(String(init?.body));
@@ -423,13 +489,16 @@ describe("Resident email admission", () => {
     }));
     const props = makeProps();
     render(<DeliveryPanel {...props} runtime={props.runtime as never} signer={signer} />);
-    fireEvent.change(screen.getByLabelText("Remote email relay URL"), { target: { value: "https://relay.test" } });
     await importCsv(VALID_CSV);
     await generateAdmissions();
+    fireEvent.change(screen.getByLabelText("Remote email relay URL"), { target: { value: "https://relay.test" } });
+
     expect(await screen.findByText(/Sending through/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Select all" }));
     await userEvent.click(screen.getByRole("button", { name: "Send emails" }));
     expect(await screen.findByText("Email delivery: 2 sent, 0 already sent, 0 failed.")).toBeTruthy();
     expect(submittedBody.electionId).toBe(ELECTION_ID);
+    expect(submittedBody.languages).toEqual(["en", "fr", "ta"]);
     expect(String(submittedBody.bundleCsv)).toContain("alice@example.org");
     expect(submittedAuthorization).toMatch(/^Nostr /);
     const signed = JSON.parse(Buffer.from(submittedAuthorization.slice("Nostr ".length), "base64").toString("utf8"));

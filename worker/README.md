@@ -54,7 +54,9 @@ The archive extracts a platform-specific executable with the same stem as the as
 
 - Linux x64: `./auditable-voting-worker-linux-x64`
 
-After Go Live, open **Guardian → Copy quick start**. Run the command on a trusted machine. It includes the private key. Leave the terminal running. Keep the tab open until **Configuration sent** or **Active**. Add voters. An idle Guardian reports **Active** once it has work for this round. Use **Confirm configuration** to retry.
+After Go Live, open **Guardian → Copy quick start**. On Linux x64, Quick start downloads Guardian 0.1.53 from Blossom and checks its SHA-256 before extraction unless you specify a local binary. Run the command on a trusted machine. It includes the private key. Leave the terminal running. Keep the organiser tab open during setup.
+
+Guardian receives the delegation and the round configuration separately. If no relay acknowledges the configuration after the automatic retry, keep Guardian running and choose **Retry configuration**. **Configuration sent** means a relay acknowledged it. Look for `worker election config applied` in the terminal to confirm receipt for this round. An `activating delegation` log confirms only the delegation. If the full setup needs resending, use **Connection details → Confirm configuration**.
 
 Quick start selects the binary and sets the organiser, Guardian, public and DM relays. It sets `WORKER_POLL_SECONDS=5` and `WORKER_HEARTBEAT_SECONDS=10`. The organiser listens for signed status messages over WebSockets. **Guardian online** alone does not confirm the round.
 

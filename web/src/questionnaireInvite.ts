@@ -286,10 +286,40 @@ export function isGeneralVoterInviteUrl(source?: string | URL, hash?: string) {
   return !hasPrivateInviteContext;
 }
 
+// Keep private email credentials in memory only. They must never be treated
+// as general invite codes, persisted in history.state or included in a share URL.
+let pendingEmailAdmission: { electionId: string; coordinator: string; code: string } | null = null;
+
+export function takeEmailAdmission(electionId: string, coordinator: string) {
+  if (!pendingEmailAdmission || pendingEmailAdmission.electionId !== electionId ||
+      pendingEmailAdmission.coordinator !== coordinator) return "";
+  const { code } = pendingEmailAdmission;
+  pendingEmailAdmission = null;
+  return code;
+}
+
+function consumeEmailAdmission() {
+  const url = new URL(window.location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const codes = fragment.getAll("admission_code");
+  if (!codes.length) return;
+  fragment.delete("admission_code");
+  url.hash = fragment.toString();
+  window.history.replaceState(window.history.state, "", url.href);
+  const electionId = url.searchParams.get("q");
+  const coordinator = url.searchParams.get("coordinator");
+  pendingEmailAdmission = null;
+  if (electionId && coordinator && url.searchParams.get("admission") === "code" &&
+      codes.length === 1 && /^[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{10}$/.test(codes[0])) {
+    pendingEmailAdmission = { electionId, coordinator, code: codes[0] };
+  }
+}
+
 export function consumeQuestionnaireInviteCodeFromUrl() {
   if (typeof window === "undefined") {
     return null;
   }
+  consumeEmailAdmission();
   const parsed = parseInviteFromUrl(window.location.search, window.location.hash);
   const inviteCode = parsed.inviteCode;
   const url = new URL(window.location.href);
@@ -313,6 +343,7 @@ export function consumeQuestionnaireInviteCodeFromUrl() {
 }
 
 export function clearQuestionnaireInviteCodeUrlContext() {
+  pendingEmailAdmission = null;
   if (typeof window === "undefined") {
     return;
   }

@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useContext,
   useMemo,
   useState,
@@ -10,6 +11,36 @@ import {
 import { type SupportedLocale } from "./types";
 import { detectLocale, LOCALE_STORAGE_KEY } from "./resolveLocale";
 import { t, type UiStringKey } from "./uiStrings";
+import type { QuestionnaireDefinition } from "../questionnaireProtocol";
+import { translatedText } from "./resolveLocale";
+
+type RoundText = Pick<QuestionnaireDefinition, "title" | "description" | "translations" | "questions">;
+type Languages = Record<SupportedLocale, boolean>;
+const allLanguages: Languages = { en: true, fr: true, ta: true };
+
+function hasTranslation(round: RoundText, language: "fr" | "ta") {
+  function available(base: unknown, translations: unknown) {
+    const text = translatedText(base, translations);
+    return typeof text !== "string" && Boolean(text[language]?.trim());
+  }
+  return available(round.title, round.translations?.title)
+    || available(round.description, round.translations?.description)
+    || round.questions.some(question =>
+      available(question.prompt, question.translations?.prompt)
+      || ("options" in question && question.options.some(option => available(option.label, option.translations?.label))));
+}
+
+/** Only the displayed round restricts the picker. Keep the saved preference intact. */
+export function useRoundLanguages(round: RoundText | null) {
+  const setLanguages = useContext(LanguageContext)?.setLanguages;
+  const fr = !round || hasTranslation(round, "fr");
+  const ta = !round || hasTranslation(round, "ta");
+  useLayoutEffect(() => {
+    if (!setLanguages || (fr && ta)) return;
+    setLanguages({ en: true, fr, ta });
+    return () => setLanguages(allLanguages);
+  }, [setLanguages, fr, ta]);
+}
 
 /**
  * Context value provided by LanguageProvider.
@@ -17,6 +48,8 @@ import { t, type UiStringKey } from "./uiStrings";
 interface LanguageContextValue {
   /** Current locale */
   locale: SupportedLocale;
+  languages: Languages;
+  setLanguages?: (languages: Languages) => void;
   /** Change the locale and persist to localStorage */
   setLocale: (locale: SupportedLocale) => void;
 }
@@ -37,10 +70,12 @@ export function LanguageProvider({
   children,
   initialLocale,
 }: LanguageProviderProps) {
-  const [locale, setLocaleState] = useState<SupportedLocale>(
+  const [preferredLocale, setLocaleState] = useState<SupportedLocale>(
     () => initialLocale ?? detectLocale(),
   );
 
+  const [languages, setLanguages] = useState(allLanguages);
+  const locale = languages[preferredLocale] ? preferredLocale : "en";
   useEffect(() => { document.documentElement.lang = locale; }, [locale]);
 
   const setLocale = useCallback((newLocale: SupportedLocale) => {
@@ -53,8 +88,8 @@ export function LanguageProvider({
   }, []);
 
   const value = useMemo<LanguageContextValue>(
-    () => ({ locale, setLocale }),
-    [locale, setLocale],
+    () => ({ locale, setLocale, languages, setLanguages }),
+    [locale, setLocale, languages],
   );
 
   return (
@@ -84,7 +119,7 @@ export function useLocale(): LanguageContextValue {
 export function useLocaleSafe(): LanguageContextValue {
   const ctx = useContext(LanguageContext);
   if (!ctx) {
-    return { locale: "en", setLocale: () => undefined };
+    return { locale: "en", setLocale: () => undefined, languages: allLanguages };
   }
   return ctx;
 }

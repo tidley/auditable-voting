@@ -35,6 +35,7 @@ import { mapRelayPublishResult } from "./nostrPublishResult";
 import {
   recordRelayCloseReasons,
   recordRelayOutcome,
+  relayCanAttempt,
   selectRelaysWithBackoff,
 } from "./relayBackoff";
 
@@ -2222,20 +2223,39 @@ async function publishEnvelope(input: {
   }, giftWrapSecret);
 
   const pool = getSharedNostrPool();
-  const results = await queueNostrPublish(
-    () => publishToRelaysStaggered(
-      (relay) => pool.publish([relay], giftWrapEvent, { maxWait: OPTION_A_BLIND_DM_MAX_WAIT_MS })[0],
-      relays,
+  const relayResults = await queueNostrPublish(async () => {
+    const send = (relay: string) => pool.publish([relay], giftWrapEvent, { maxWait: OPTION_A_BLIND_DM_MAX_WAIT_MS })[0];
+    const results = await publishToRelaysStaggered(
+      send, relays,
       { staggerMs: OPTION_A_BLIND_DM_STAGGER_MS },
-    ),
-    {
-      channel: input.channel,
-      minIntervalMs: OPTION_A_BLIND_DM_MIN_PUBLISH_INTERVAL_MS,
-    },
-  );
+    );
+    const outcomes = results.map((result, index) => mapRelayPublishResult(result, relays[index]));
+    // Retry the same signed wrap once, without prompting the signer again or
+    // adding recipients. Never retry policy refusals or bypass relay backoff.
+    if (input.envelope.type === "optiona_worker_election_config_dm" && !outcomes.some(entry => entry.success)) {
+      const transient = outcomes.filter(entry =>
+        /^(connection failure:|publish timed out|connection closed|websocket closed|network error)/i.test(entry.error ?? "")
+        && relayCanAttempt(entry.relay));
+      if (transient.length) {
+        await new Promise(resolve => globalThis.setTimeout(resolve, 1500));
+        const retry = transient.filter(entry => relayCanAttempt(entry.relay));
+        if (retry.length) {
+          const retried = await publishToRelaysStaggered(send, retry.map(entry => entry.relay), { staggerMs: OPTION_A_BLIND_DM_STAGGER_MS });
+          retried.forEach((result, index) => {
+            const previous = retry[index];
+            outcomes[outcomes.indexOf(previous)] = mapRelayPublishResult(result, previous.relay);
+          });
+        }
+      }
+    }
+    return outcomes;
+  }, {
+    channel: input.channel,
+    minIntervalMs: OPTION_A_BLIND_DM_MIN_PUBLISH_INTERVAL_MS,
+  });
 
-  const relayResults = results.map((result, index) => mapRelayPublishResult(result, relays[index]));
   for (const result of relayResults) {
+    if (result.error?.startsWith("connection skipped by allowConnectingToRelay")) continue;
     recordRelayOutcome(result.relay, result.success, result.success ? undefined : result.error);
   }
   optionABlindDmLog("publish_finished", {

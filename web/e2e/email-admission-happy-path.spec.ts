@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error - the sender script is plain Node ESM without type declarations.
-import { buildAdmissionEmail, formatAdmissionCode, parseAdmissionBundle } from "../../scripts/otp-send-email.mjs";
+import { buildAdmissionEmail, parseAdmissionBundle } from "../../scripts/otp-send-email.mjs";
 import { InMemoryNostrRelay, installNostrRelay } from "./nostr-relay-shim";
 
 const MASTER = "901";
@@ -82,20 +82,12 @@ async function generateAdmissionCode(page: Page) {
     buffer: Buffer.from(RESIDENT_CSV, "utf8"),
   });
   await expect(page.getByText("1 resident imported.")).toBeVisible();
-  await page.getByRole("button", { name: "Set defaults", exact: true }).click();
+  await page.getByRole("button", { name: "Use 24 hours", exact: true }).click();
   await page.getByRole("button", { name: "Generate admission codes", exact: true }).click();
   await expect(page.getByLabel(`Code for resident ${MASTER}`, { exact: true })).toBeVisible();
   await page.getByLabel("This is a same-machine test").check();
   await expect(page.getByRole("status", { name: "Delivery readiness" })).toContainText("Browser only");
   await expect(page.getByRole("status", { name: "Delivery readiness" })).toContainText("Ready");
-}
-
-async function enterAdmissionCode(page: Page, code: string) {
-  await expect(page.getByLabel("Admission code character 1 of 10", { exact: true })).toBeVisible();
-  for (let index = 0; index < code.length; index += 1) {
-    await page.getByLabel(`Admission code character ${index + 1} of 10`, { exact: true }).fill(code[index] ?? "");
-  }
-  await page.getByRole("button", { name: "Use admission code", exact: true }).click();
 }
 
 test("email admission happy path issues a credential and accepts a vote", async ({ browser }) => {
@@ -129,24 +121,35 @@ test("email admission happy path issues a credential and accepts a vote", async 
   // the real builder so the test uses the code and link a resident would see.
   const message = buildAdmissionEmail(resident) as { subject: string; text: string; html: string };
   expect(message.text).not.toMatch(/Master-list number/i);
-  expect(message.text).toContain(`Admission code: ${formatAdmissionCode(resident.code)}`);
-  expect(message.text).toContain(`Select "Use admission code"`);
-  expect(message.text).toContain(resident.voteUrl);
-  expect(message.html).toContain(`href="${resident.voteUrl.replace(/&/g, "&amp;")}"`);
+  const link = message.text.split("\n").find(line => line.startsWith("http"))!;
+  expect(new URL(link).hash).toBe(`#admission_code=${resident.code}`);
+  expect(new URL(link).search).not.toContain(resident.code);
+  expect(message.text).not.toContain("Admission code:");
+  expect(message.html).toContain(`href="${link.replace(/&/g, "&amp;")}"`);
 
   const voterContext = await browser.newContext({
     recordVideo: { dir: test.info().outputPath("voter-video") },
   });
   const voter = await voterContext.newPage();
   await installNostrRelay(voter, relay);
-  await voter.goto(resident.voteUrl);
-  await voter.getByRole("button", { name: "Start", exact: true }).click({ timeout: 60_000 });
-  await enterAdmissionCode(voter, resident.code);
-  await expect(voter.getByText("Ballot credential received.")).toBeVisible({ timeout: 120_000 });
-
+  await voter.goto(link);
+  const request = voter.getByRole("button", { name: "Request ballot", exact: true });
+  await expect(request).toBeEnabled();
+  expect(voter.url()).not.toContain(resident.code);
+  expect(await voter.evaluate(() => JSON.stringify([history.state, localStorage, sessionStorage]))).not.toContain(resident.code);
+  await request.click();
   await voter.getByRole("button", { name: "Yes", exact: true }).click();
-  await voter.getByRole("button", { name: "Submit", exact: true }).click();
-  await expect(voter.getByRole("heading", { name: "Vote receipt" })).toBeVisible({ timeout: 120_000 });
+  await voter.getByRole("button", { name: "Submit", exact: true }).click({ timeout: 120_000 });
+  await expect(voter.getByRole("heading", { name: "Vote reference" })).toBeVisible({ timeout: 120_000 });
+  await expect(voter.getByRole("region", { name: "Vote reference details" })).toBeVisible();
+  await voter.reload();
+  await expect(voter.getByRole("region", { name: "Vote reference details" })).toBeVisible();
+  // The choice is locked, but a physical tap still explains why.
+  const otherChoice = voter.getByRole("button", { name: "No", exact: true });
+  await expect(otherChoice).toBeDisabled();
+  await otherChoice.click({ force: true });
+  await expect(voter.getByText("Vote already submitted")).toBeVisible();
+  await expect(voter.getByRole("button", { name: "Yes", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   // The admission must have been attached to the request and redeemed by the
   // coordinator. A null/stale key here was the failure mode in manual testing.
@@ -159,7 +162,9 @@ test("email admission happy path issues a credential and accepts a vote", async 
   expect(redeemed.some((entry) => entry.state === "redeemed")).toBe(true);
 
   await coordinator.getByRole("navigation", { name: "Questionnaire navigation" }).getByRole("button", { name: "Results", exact: true }).click();
-  await expect(coordinator.getByText(/1 of 1 responses|1 response/i).first()).toBeVisible({ timeout: 120_000 });
+  await expect(coordinator.getByLabel("Live status")).toContainText("1/1 accepted (100%)", { timeout: 120_000 });
+  await coordinator.getByRole("button", { name: "Close & Publish" }).click();
+  await expect(coordinator.getByRole("dialog", { name: "Close and publish?" })).toBeVisible();
 
   await voterContext.close();
   await coordinatorContext.close();

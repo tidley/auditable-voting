@@ -3834,6 +3834,12 @@ export class QuestionnaireOptionAVoterRuntime {
     return secrets;
   }
 
+  private recordRelayDelivery(submissionId: string) {
+    if (this.state?.pendingDelivery?.submissionId !== submissionId) return;
+    this.state = { ...this.state, pendingDelivery: null };
+    saveVoterState({ voterNpub: this.state.invitedNpub, state: this.state });
+  }
+
   private async submitVoteInternal(requiredQuestionIds: string[], options?: SubmitVoteOptions) {
     if (!this.state) {
       throw new OptionARuntimeError("not_logged_in", "Login is required.");
@@ -3869,6 +3875,12 @@ export class QuestionnaireOptionAVoterRuntime {
       })
       .filter(Boolean);
 
+    const pending = this.state.pendingDelivery;
+    if (pending && pending.submissionId === this.state.submission?.submissionId
+      && this.state.submissionAccepted == null && !this.state.privateSubmissionQueued
+      && (targetQuestionIds.length || !this.state.responseNsec || !this.state.responseNpub)) {
+      throw new OptionARuntimeError("dm_delivery_failed", "Retry the saved ballot before submitting another.");
+    }
     if (targetSubmissionKeys.length > 0 && existingQuestionSubmissions.length >= targetSubmissionKeys.length) {
       optionAFlowLog("voter", "submit_vote_question_already_submitted", {
         electionId: this.state.electionId,
@@ -3891,6 +3903,7 @@ export class QuestionnaireOptionAVoterRuntime {
       const submissionId = this.state.submission.submissionId;
       const submissionAck = readBallotSubmissionAckRecord(submissionId);
       if (hasRecentAck(submissionAck?.ackedAt, OPTION_A_SUBMISSION_ACK_RETRY_MS)) {
+        this.recordRelayDelivery(submissionId);
         optionAFlowLog("voter", "submit_vote_republish_skipped_acknowledged", {
           electionId: this.state.electionId,
           submissionId,
@@ -3902,7 +3915,7 @@ export class QuestionnaireOptionAVoterRuntime {
       }
       const nowMs = Date.now();
       const lastAttemptMs = this.submissionRepublishAttemptAtBySubmissionId.get(submissionId) ?? 0;
-      if (nowMs - lastAttemptMs < OPTION_A_SUBMISSION_REPUBLISH_RETRY_MS) {
+      if (!pending && nowMs - lastAttemptMs < OPTION_A_SUBMISSION_REPUBLISH_RETRY_MS) {
         optionAFlowLog("voter", "submit_vote_republish_skipped_cooldown", {
           electionId: this.state.electionId,
           submissionId,
@@ -3913,6 +3926,9 @@ export class QuestionnaireOptionAVoterRuntime {
       }
       this.submissionRepublishAttemptAtBySubmissionId.set(submissionId, nowMs);
       const privateRoute = await this.resolvePrivateBallotRoute();
+      if (pending?.submissionId === submissionId && pending.privateWorker !== (privateRoute?.workerNpub ?? null)) {
+        throw new OptionARuntimeError("dm_delivery_failed", "The original ballot delivery route is unavailable. Try again later.");
+      }
       if (privateRoute) {
         const privatePublished = await sendPrivateBallotSubmission({
           signer: this.signer,
@@ -3924,6 +3940,7 @@ export class QuestionnaireOptionAVoterRuntime {
         if (privatePublished.successes <= 0) {
           throw new OptionARuntimeError("dm_delivery_failed", "No private worker relay accepted the ballot submission.");
         }
+        this.recordRelayDelivery(submissionId);
         this.startPrivateReceiptSubscription(privateRoute);
         void this.publishVoterStateSelfDm({ reason: "submit_vote_republish_private", force: true });
         return this.state;
@@ -3973,6 +3990,7 @@ export class QuestionnaireOptionAVoterRuntime {
       if (!republished || republished.successes <= 0) {
         throw new OptionARuntimeError("dm_delivery_failed", "No relay accepted the public ballot submission.");
       }
+      this.recordRelayDelivery(submissionId);
       await this.publishBallotSubmissionSelfCopyDm(this.state.submission, { fallbackNsec: this.state.responseNsec });
       void this.publishVoterStateSelfDm({ reason: "submit_vote_republish_existing", force: true });
       return this.state;
@@ -4035,6 +4053,7 @@ export class QuestionnaireOptionAVoterRuntime {
       throw new OptionARuntimeError("invalid_submission", "Submission is invalid or incomplete.");
     }
 
+    const privateRoute = await this.resolvePrivateBallotRoute();
     const created = reduceVoterEvent(this.state, {
       type: "BALLOT_SUBMISSION_CREATED",
       submission,
@@ -4044,13 +4063,13 @@ export class QuestionnaireOptionAVoterRuntime {
     }
     this.state = {
       ...created.state,
+      pendingDelivery: { submissionId: submission.submissionId, privateWorker: privateRoute?.workerNpub ?? null },
       responseNsec,
       responseNpub,
     };
     this.startVoterDmSubscriptions();
     saveVoterState({ voterNpub: this.state.invitedNpub, state: this.state });
     void this.publishVoterStateSelfDm({ reason: "submit_vote_created", force: true });
-    const privateRoute = await this.resolvePrivateBallotRoute();
     if (privateRoute) {
       const privatePublished = await sendPrivateBallotSubmission({
         signer: this.signer,
@@ -4068,6 +4087,7 @@ export class QuestionnaireOptionAVoterRuntime {
       if (privatePublished.successes <= 0) {
         throw new OptionARuntimeError("dm_delivery_failed", "No private worker relay accepted the ballot submission.");
       }
+      this.recordRelayDelivery(submission.submissionId);
       this.startPrivateReceiptSubscription(privateRoute);
       void this.publishVoterStateSelfDm({ reason: "submit_vote_private_completed", force: true });
       return this.state;
@@ -4115,6 +4135,7 @@ export class QuestionnaireOptionAVoterRuntime {
     if (!published || published.successes <= 0) {
       throw new OptionARuntimeError("dm_delivery_failed", "No relay accepted the public ballot submission.");
     }
+    this.recordRelayDelivery(submission.submissionId);
     await this.publishBallotSubmissionSelfCopyDm(submission, { fallbackNsec: responseNsec });
     void this.publishVoterStateSelfDm({ reason: "submit_vote_completed", force: true });
     optionAFlowLog("voter", "submit_vote_completed", {

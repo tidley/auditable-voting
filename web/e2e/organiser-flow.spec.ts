@@ -35,10 +35,14 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByText('Questionnaire settings', { exact: true }).click();
     await page.getByText('Questionnaire settings', { exact: true }).click();
     await expect(page.getByLabel('Enable close timer', { exact: true })).toBeChecked();
-    await page.getByRole('button', { name: 'Next: Guardian', exact: true }).click();
+    const next = page.locator('.simple-prepare-next');
+    await expect(next.getByRole('button').first()).toHaveText('Go Live');
+    await next.getByRole('button', { name: 'Next: Guardian', exact: true }).click();
+    await expect(next.getByRole('status')).toContainText('still a draft');
+    await next.getByRole('button', { name: 'Preview Guardian' }).click();
     await expect(page.getByRole('button', { name: 'Back: Prepare', exact: true })).toBeVisible();
     await expect(page.locator('.simple-coordinator-sidebar .av-language-switcher')).toBeVisible();
-    await expect(page.locator('.guardian-dot')).toHaveAttribute('data-tone', 'idle');
+    await expect(page.locator('.guardian-dot')).toHaveCount(0);
     await expect(page.getByLabel('Private key', { exact: true })).toBeHidden();
     const account = page.getByText('Guardian account', { exact: true });
     await account.click();

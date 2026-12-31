@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { consumeQuestionnaireInviteCodeFromUrl } from "./questionnaireInvite";
+import { consumeQuestionnaireInviteCodeFromUrl, takeEmailAdmission } from "./questionnaireInvite";
 
 vi.mock("./SimpleUiApp", () => ({
   default: (props: { activeTab?: string }) => <div data-testid='simple-voter-app'>Voter app {props.activeTab ?? "none"}</div>,
@@ -55,6 +55,28 @@ afterEach(() => {
 });
 
 describe("SimpleAppShell invite-link login", () => {
+  it("removes the private email fragment before rendering and binds it to one round and issuer", () => {
+    history.replaceState({}, "", "/?role=voter&q=test&coordinator=issuer&admission=code#admission_code=0123456789");
+    expect(consumeQuestionnaireInviteCodeFromUrl()).toBeNull();
+    expect(location.hash).toBe("");
+    expect(JSON.stringify(history.state)).not.toContain("0123456789");
+    expect(takeEmailAdmission("test", "another")).toBe("");
+    expect(takeEmailAdmission("other", "issuer")).toBe("");
+    expect(takeEmailAdmission("test", "issuer")).toBe("0123456789");
+    expect(takeEmailAdmission("test", "issuer")).toBe("");
+  });
+
+  it.each(["auditor", "voter"])("groups %s controls beside the menu", async role => {
+    window.history.pushState(null, "", "/?role=" + role);
+    const { default: SimpleAppShell } = await import("./SimpleAppShell");
+    const { container } = render(<SimpleAppShell />);
+    const bar = container.querySelector(".simple-role-switch-topbar");
+    expect(bar?.querySelector(".simple-account-menu-toggle")).toBeTruthy();
+    expect(bar?.contains(screen.getByRole("combobox", { name: "Language" }))).toBe(true);
+    expect(bar?.contains(screen.getByRole("link", { name: "How it works" }))).toBe(true);
+    expect(bar?.contains(screen.getByRole("button", { name: /Switch to .* theme/ }))).toBe(true);
+  });
+
   it("defaults the landing page to Observer with Observer first in the role order", async () => {
     const { default: SimpleAppShell } = await import("./SimpleAppShell");
 

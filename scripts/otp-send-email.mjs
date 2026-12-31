@@ -11,6 +11,7 @@
  * Run --dry-run without credentials first. Live sending requires SMTP_* settings
  * or a cashu.email sender key and one payment token per pending recipient.
  */
+import { buildAdmissionEmail, emailLanguages, selectedLanguages } from "../web/src/otpDelivery/admissionLink.mjs";
 import { createRequire } from "node:module";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -45,7 +46,7 @@ function parseNsec(raw) {
 
 function parseArgs(argv) {
   const opts = {};
-  const values = new Set(["nsec", "csv", "subject", "api", "ledger", "results", "cashu-token", "cashu-tokens-file", "transport"]);
+  const values = new Set(["nsec", "csv", "subject", "languages", "api", "ledger", "results", "cashu-token", "cashu-tokens-file", "transport"]);
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (!argument.startsWith("--")) throw new Error(`Unexpected argument: ${argument}`);
@@ -168,65 +169,7 @@ export function parseAdmissionBundle(csvText, now = Date.now()) {
   return { rows, bundleScope: sha256(rows[0].voteUrl) };
 }
 
-function escapeHtml(value) {
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function readableExpiry(expiresAt) {
-  return new Intl.DateTimeFormat("en-GB", {
-    dateStyle: "full",
-    timeStyle: "short",
-    timeZone: "UTC",
-  }).format(new Date(expiresAt));
-}
-
-export function buildAdmissionEmail(row, subjectOverride = "") {
-  if (/[\r\n]/.test(subjectOverride)) throw new Error("The email subject cannot contain line breaks.");
-  const name = row.name || "Resident";
-  const formattedCode = formatAdmissionCode(row.code);
-  const expiry = readableExpiry(row.expiresAt);
-  const subject = subjectOverride || `Voting access code for ${row.questionnaireTitle}`;
-  const text = [
-    `Hello ${name},`,
-    "",
-    `You are invited to take part in "${row.questionnaireTitle}".`,
-    "",
-    "1. Open this link on your device:",
-    row.voteUrl,
-    "",
-    "2. Select \"Use admission code\".",
-    "3. Enter your admission code:",
-    `   Admission code: ${formattedCode}`,
-    "4. Request your ballot and wait until it is received before answering.",
-    "",
-    `This code expires at ${expiry} UTC.`,
-    "It is single-use and only grants access. It is not included in your anonymous ballot.",
-    "Do not forward this email.",
-    "",
-    "If the code has expired or does not work, contact the organiser using the contact details you were given separately.",
-  ].join("\n");
-  const html = [
-    "<!doctype html><html><body style=\"margin:0;padding:24px;background:#f6f2e9;color:#1f2b2f;font-family:Arial,sans-serif\">",
-    "<div style=\"max-width:620px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #d8d2c5;border-radius:12px;line-height:1.55\">",
-    `<p>Hello ${escapeHtml(name)},</p>`,
-    `<p>You are invited to take part in <strong>${escapeHtml(row.questionnaireTitle)}</strong>.</p>`,
-    `<ol><li><p>Open this link on your device:</p><p><a href="${escapeHtml(row.voteUrl)}">Open the voter page</a></p><p style="font-size:12px;overflow-wrap:anywhere">${escapeHtml(row.voteUrl)}</p></li>`,
-    "<li><p>Select <strong>Use admission code</strong>.</p></li>",
-    `<li><p>Enter your admission code:</p><p><strong>Admission code:</strong> <code style="font-size:18px;letter-spacing:0.12em">${escapeHtml(formattedCode)}</code></p></li>`,
-    "<li><p>Request your ballot and wait until it is received before answering.</p></li></ol>",
-    `<p>This code expires at <strong>${escapeHtml(expiry)} UTC</strong>.</p>`,
-    "<p>It is single-use and only grants access. It is not included in your anonymous ballot.</p>",
-    "<p><strong>Do not forward this email.</strong></p>",
-    "<p>If the code has expired or does not work, contact the organiser using the contact details you were given separately.</p>",
-    "</div></body></html>",
-  ].join("");
-  return { to: row.email, subject, text, html };
-}
+export { buildAdmissionEmail, emailLanguages };
 
 function serviceError(operation, status, response) {
   const reason = response?.headers?.get("x-reason") ?? "";
@@ -244,6 +187,7 @@ export function sanitiseProviderMessage(reason, hint = "") {
     .filter((value) => typeof value === "string" && value.trim())
     .join(" — ")
     .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/admission_code(?:=|%3D)[A-Z0-9-]+/gi, "[redacted admission]")
     .replace(/\bnsec1[0-9a-z]+\b/gi, "[redacted key]")
     .replace(/\bcashu[0-9a-z]+\b/gi, "[redacted token]")
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted recipient]")
@@ -448,6 +392,7 @@ function writeResults(path, results) {
 }
 
 export async function runBatch(opts) {
+  const languages = selectedLanguages(opts.languages);
   const transport = opts.transport || "cashu";
   if (!TRANSPORTS.has(transport)) {
     throw Object.assign(new Error(`Unsupported email transport: ${transport}.`), {
@@ -523,7 +468,7 @@ export async function runBatch(opts) {
       continue;
     }
     try {
-      const message = buildAdmissionEmail(row, opts.subject || "");
+      const message = buildAdmissionEmail(row, opts.subject || "", languages);
       if (opts.dryRun) {
         results.push({ master: row.master, ok: true, detail: "dry-run (not sent)" });
         dryRunCount += 1;
@@ -608,6 +553,7 @@ Options:
   --transport <name>   cashu (default) or smtp
   --nsec <key>         cashu sender Nostr secret key; prefer NOMAIN_NSEC in the environment
   --csv <path>         Admission bundle CSV (required)
+  --languages <list>   Comma-separated languages in one message, e.g. en,fr,ta (default en)
   --subject <text>     Override the generated questionnaire-specific subject
   --api <url>          cashu.email base (default: ${API_DEFAULT})
   --ledger <path>      Resume ledger (recommended; contains no codes or addresses)
@@ -638,6 +584,7 @@ async function main() {
     return;
   }
   if (!opts.csv) throw new Error(usage());
+  if (opts.languages) opts.languages = opts.languages.split(",").map(lang => lang.trim());
   opts.transport = opts.transport || "cashu";
   if (!TRANSPORTS.has(opts.transport)) throw new Error(`--transport must be cashu or smtp, got "${opts.transport}".`);
   opts.nsec = opts.nsec || process.env.NOMAIN_NSEC;

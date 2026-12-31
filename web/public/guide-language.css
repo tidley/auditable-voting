@@ -1,0 +1,43 @@
+.guide-language {
+  display: flex; align-items: center; justify-content: flex-end; gap: .75rem;
+  box-sizing: border-box; max-width: 76rem; margin: 0 auto; padding: .75rem 1rem;
+  font: 600 .95rem/1.5 system-ui, sans-serif;
+}
+.guide-language select {
+  border-radius: .6rem; border: 1px solid currentColor;
+  color: inherit; background-color: transparent; padding: .45rem .75rem;
+  font: inherit; min-height: 44px;
+}
+.guide-language option { background: Canvas; color: CanvasText; }
+.guide-language select:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+.guide-edition {
+  color-scheme: light dark;
+  --bg: #f5f8f8; --card: #fff; --ink: #162d36; --line: #c9dada; --accent: #006660;
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 1.06rem/1.7 system-ui, sans-serif; overflow-wrap: anywhere;
+}
+@media (prefers-color-scheme: dark) {
+  .guide-edition { --bg: #091116; --card: #101d26; --ink: #edf6f6; --line: #334b55; --accent: #48dfce; }
+}
+.guide-edition:lang(ta) { line-height: 1.95; }
+.guide-edition main, .guide-edition .guide-language { max-width: 52rem; margin: auto; padding-inline: clamp(1rem,4vw,2rem); }
+.guide-edition .guide-language { box-sizing: content-box; }
+.guide-edition a { color: var(--accent); text-underline-offset: .2em; }
+.guide-edition nav { display: flex; flex-wrap: wrap; gap: .7rem 1.35rem; font-size: .96rem; }
+.guide-edition header { border-block: 1px solid var(--line); padding: 1.2rem 0 1.6rem; }
+.guide-edition h1 { font-size: clamp(1.7rem,5vw,2.7rem); line-height: 1.4; }
+.guide-edition h2 { margin-top: 2.5rem; line-height: 1.5; font-size: 1.45rem; color: var(--accent); }
+.guide-edition h3 { font-size: 1.13rem; margin: 1.8rem 0 .4rem; }
+.guide-edition ul, .guide-edition ol { padding-inline-start: 1.6rem; }
+.guide-edition li { margin-block: .6rem; }
+.guide-edition li::marker { font-weight: 700; color: var(--accent); }
+.guide-edition aside, .guide-edition dl { background: var(--card); border-inline-start: 4px solid var(--accent); padding: 1rem 1.25rem; margin-block: 1.5rem; }
+.guide-edition dt { font-weight: 700; }
+.guide-edition dd { margin-inline-start: 0; }
+.guide-edition dd + dt { border-top: 1px solid var(--line); margin-top: .8rem; padding-top: .8rem; }
+.guide-edition footer { border-top: 1px solid var(--line); margin: 3rem auto; padding-top: 1.2rem; }
+@media print {
+  .guide-language, .guide-edition nav { display: none; }
+  .guide-edition { --card: white; --bg: white; --ink: black; --accent: black; }
+  .guide-edition h2, .guide-edition h3, .guide-edition dt { break-after: avoid; }
+}

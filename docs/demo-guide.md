@@ -98,10 +98,10 @@ By the end you will:
 Open Organiser
       |
       v
-Invite voters
+Prepare questionnaire
       |
       v
-Go Live
+Go Live and check the issuer
       |
       v
 Share General invite
@@ -132,128 +132,45 @@ Use these pages:
 | Voter | Opens an invite, receives a ballot credential, submits one response through a private identity, and keeps the Submission ID for checking. |
 | Observer | Finds published questionnaires, checks accepted and invalid submissions, sees invalid reasons, and recomputes the final count from public data. |
 
-## Step 1: Open Organiser and publish a questionnaire
+## Step 1. Prepare and open a questionnaire
 
-Open **Organiser**.
+In **Prepare**, enter a **Title**, a **Description** and at least one **Question prompt**. Check the times, groups and required questions. You can find the questionnaire ID in **Questionnaire settings**.
 
-If the same people will answer several questionnaires, open **Session** and use **Voters** to add their voter identities first. Use **Results & Voters** in that section for the General invite link, Nostr invites, private invite links, and imported contacts. Add internal notes if useful. Every participant receives later sessions until removed. After the first questionnaire is published, use **Start new round** under **Questionnaire** for follow-up questionnaires. It keeps the current setup and generates a fresh Questionnaire ID. When invited voters exist, it shows **Publish to invited voters** and applies that roster; without a roster it shows **Publish new round** and creates an open round for general, private, paper or email admission. Either way it returns Organiser to **Session** after publishing, and voters still receive a fresh blind ballot credential for each questionnaire. Email and paper contacts and their admission codes are not carried between rounds, so reimport the list and generate fresh codes.
+Choose **Go Live** at the bottom of **Prepare** to publish, open voting and move to **Guardian**. To keep editing without publishing, choose **Next: Guardian** and then **Preview Guardian**.
 
-Fill in:
+For **Browser only**, keep the organiser tab open and online. To delegate issuance, use **Guardian → Copy quick start** on a trusted machine. Keep the command private and leave Guardian running.
 
-- **Name**
-- **Description**
-- At least one **Question prompt**
+## Step 2. Share the invite
 
-The **Readiness checklist** should show:
+Once the issuer is ready, open **Voters → General invite** and share the link or QR code. Check **Voters → Participants** for access requests. **Ballot received** means the voter has their credentials. This list does not show how anyone voted.
 
-- **Title added**
-- **Description added**
-- **At least one question added**
-- **Questions complete**
+For email access, open **Voters → Resident email admission**. Import a contact CSV or choose **Add row**. Check the 24-hour expiry, then choose **Generate admission codes**. Use **Send emails** with a configured sender or **Export codes** to save the private bundle before reloading. Codes remain valid after a reload. Use **Copy email** beside a resident to paste a private voting link into a single message. Check the recipient before sending. Copying leaves delivery status unchanged, so avoid sending the same batch again. Narrow screens show labelled fields. To use a local mailbox from a hosted round, export the codes and import that file in the local organiser on the computer running the sender. Leave Relay URL blank and check the original public voter link. Keep the original issuer running. Under **Email languages**, the organiser’s language is selected by default. Choose any combination of English, French and Tamil or **Select all**. Each person gets one message. The first selected language sets the subject. Choose languages on the device you send or copy from.
 
-Click **Go Live**. When the draft is ready and at least one voter is invited, **Publish + apply invited voters** appears so the invited-voter roster can be green-lit immediately for this questionnaire.
+## Step 3. Join as a voter
 
-When it appears, click **Open vote**.
+Open the invite on the voter’s device. Open the private email link and choose **Request ballot**. The link already contains the code. Keep it private. If you refresh before requesting, reopen the link from your email. For paper or an older email, enter the ten digits and select **Use admission code**. Wait for the ballot credential before submitting.
 
-## Step 2: Share the General invite
+In Voter and Observer, use the controls beside the menu to change language or theme or open **How it works**. Observer always offers English, French and Tamil. Untranslated questions and options stay in English. Voters see English and the translations available for their round.
 
-In **Organiser**, open **Results & Voters**.
+## Step 4. Submit and keep your reference
 
-Use **General invite link**.
+If access stalls, check **Settings → Ballot details**. Keep the original browser profile and voter identity while the organiser checks the issuer.
 
-The General invite QR/link opens **Vote** and requests a ballot automatically.
+Answer the required questions and choose **Submit**. Once submitted, your answers lock and **Vote reference** opens. Keep either the short code or the three words. Reopening the same completed questionnaire in the same browser profile returns you to the reference.
 
-You can:
+If you see **Ballot delivery unconfirmed**, use **Retry submission** in the same browser with the same identity. This resends the saved ballot. Keep your original admission code and browser data private.
 
-- scan the QR code on a phone
-- click **Copy link**
-- click **Share...**
+## Step 5. Check the public record
 
-## Step 3: Open Voter and choose an identity
+In **Observer**, find the questionnaire by ID or organiser. Open **Submitted Votes** and filter by the short code or the three words from **Vote reference**. For private batches, wait for release before looking for the public record.
 
-After scanning the QR or opening the invite, you should be on **Voter**.
+**3/3 accepted (100%)** means all three responses seen here passed verification. A provisional answer is a live update. It adds no fourth vote. Views can differ while relays catch up.
 
-Open **Menu**.
+## Step 6. Publish and verify the result
 
-Use **Login** if you already have a voter identity, or use **New identity** for a fresh local demo identity.
+After any final private batch has been released, open **Results → Close & Publish** in Organiser and select **Confirm and publish**. If voting has already closed, choose **Publish results**.
 
-The top-right label should show something like **Voter dv0lu66**.
-
-> Nobody needs your email address, phone number or password.
-
-## Step 4: Open the questionnaire invite
-
-Open the organiser's questionnaire invite link or scan the General invite QR code.
-
-The General invite should open the questionnaire and request a ballot automatically.
-
-You should see:
-
-- **Questionnaire** and its ID
-- Title
-- Description
-- Questions
-
-The submit button may say **Verifying vote request** while the organiser or audit proxy issues your ballot credential.
-
-If ballot access gets stuck, open **Menu** then **Settings**. **Ballot details** shows the request, credential, submission, and timing fields needed for debugging.
-
-## Step 5: Submit your response
-
-Answer the questions.
-
-Free-text responses are encrypted automatically when the organiser requires it.
-
-When the button is ready, click **Submit**.
-
-If an earlier required question was missed, **Submit** returns to the earliest incomplete required question. Unanswered optional questions are skipped.
-
-If it is not ready, the button explains why. For example:
-
-- **Please answer all required questions**
-- **Verifying vote request**
-
-After submission, Vote keeps the submitted answers visible and locks the questions so they cannot be changed on that page.
-
-If several questionnaires are available, Vote shows a selector such as **1/3** with each round's status, and **Answer next** opens the next unanswered questionnaire.
-
-After submission, the page shows **Private submission identity** with:
-
-- **Questionnaire ID**
-- **Submission ID**
-- **Submittor identity - short**
-- **Submittor identity - full**
-
-This is the identity used for the public submission. It is not your normal voter identity.
-
-## Step 6: Check the submitted vote in Observer
-
-Open **Observer**.
-
-Use **Questionnaire Results** to choose the questionnaire, then open **Submitted Votes**.
-
-The Observer **Search** box can find a questionnaire by questionnaire ID, organiser identity, **Submission ID**, **Submittor identity - short**, or **Submittor identity - full**.
-
-Match the voter page's **Submission ID** to Observer's **Response ID**.
-
-You can also use the Submitted Votes filter with the **Submission ID**, **Submittor identity - short**, or **Submittor identity - full**.
-
-Compare the private submission identity against the public **Submittor identity** row.
-
-At this stage you can check:
-
-- &#10003; The submission exists
-- &#10003; Accepted submissions have no **Invalid** marker
-- &#10003; Any invalid submission shows a reason
-- &#10003; The public row matches the private submission identity shown to the voter
-
-## Step 7: Publish and verify the questionnaire result
-
-Observer can show live verified submissions before the final result is published.
-
-For the final published result, return to **Organiser** and click **Close & Publish** or **Publish results**.
-
-Open **Observer** again and click **Refresh**.
+In **Observer**, choose **Refresh** and compare the published summary with the accepted responses and the results for each question.
 
 The Observer page shows:
 
@@ -270,7 +187,7 @@ Anyone can independently verify the count from the public data.
 At this stage you can check:
 
 - &#10003; The reported result is correct
-- &#10003; Counted submissions are genuine
+- &#10003; Counted submissions pass the published checks
 - &#10003; Invalid submissions explain why they were rejected
 
 ## How is this different from a normal online questionnaire?

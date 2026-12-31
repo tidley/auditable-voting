@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import QuestionnaireResultsDashboard, {
   type QuestionnaireResultsDashboardResponseDetail,
 } from "./QuestionnaireResultsDashboard";
+import { LanguageProvider } from "./i18n/LanguageContext";
 import { deriveIdentityWords } from "./identityWords";
 
 afterEach(() => {
@@ -60,6 +61,32 @@ function renderDashboard() {
 }
 
 describe("QuestionnaireResultsDashboard", () => {
+  it.each([
+    ["fr", "Résultats", "Oui", "Non", "Votes déposés"],
+    ["ta", "முடிவுகள்", "ஆம்", "இல்லை", "பதிவான வாக்குகள்"],
+  ] as const)("localises stock results but preserves custom options in %s", (locale, results, yes, no, submitted) => {
+    render(<LanguageProvider initialLocale={locale}>
+      <QuestionnaireResultsDashboard
+        questionnaire={{ questionnaireId: "localised", title: "Test", questions: [
+          { questionId: "q1", prompt: "First", type: "yes_no", required: true,
+            translations: { prompt: { en: "First", fr: "Première", ta: "முதல்" } } },
+          { questionId: "q2", prompt: "Second", type: "multiple_choice", multiSelect: false, required: true,
+            options: [{ optionId: "a", label: "Yes" }, { optionId: "b", label: "Custom" }] },
+        ] }}
+        questionSummaries={[
+          { questionId: "q1", answerType: "yes_no", yesCount: 1, noCount: 1 },
+          { questionId: "q2", answerType: "multiple_choice", optionCounts: { a: 1, b: 1 } },
+        ]}
+        publishedTotalsAvailable responseDetails={[]} displayValidCount={2} coordinatorText="Test" publishedAtLabel="Test"
+      />
+    </LanguageProvider>);
+    expect(screen.getByRole("heading", { name: locale === "fr" ? "Première" : "முதல்" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: results })).toBeTruthy();
+    expect(screen.getByRole("button", { name: submitted })).toBeTruthy();
+    for (const label of [yes, no, "Yes", "Custom"]) expect(screen.getAllByText(label)).toHaveLength(2);
+    expect(screen.queryByText("No")).toBeNull();
+  });
+
   it('uses parent and follow-up labels consistently in results', () => {
     const questions = [
       { questionId: 'parent1', prompt: 'Parent one', type: 'yes_no' as const, required: true },
@@ -457,7 +484,8 @@ describe("QuestionnaireResultsDashboard", () => {
       />,
     );
 
-    expect(screen.getByText("0/0 accepted (0%) · 1 provisional")).toBeTruthy();
+    expect(screen.getByText("0/0 accepted (0%)")).toBeTruthy();
+    expect(screen.getByText("Provisional answers · 1")).toBeTruthy();
     expect(screen.getAllByText("Ready?").length).toBeGreaterThan(0);
     expect(screen.getByText("100% (1) · 1 live")).toBeTruthy();
   });
@@ -568,12 +596,12 @@ describe("QuestionnaireResultsDashboard", () => {
             },
           },
           {
-            event: { id: "event-provisional-two", created_at: 1_774_000_050 },
+            event: { id: "event-provisional-two", created_at: 1_774_000_150 },
             accepted: true,
             includedInLatestPublish: false,
             response: {
               responseId: "provisional_two",
-              authorPubkey: "npub1" + "h".repeat(58),
+              authorPubkey: "npub1" + "f".repeat(58),
               submittedAt: 1_774_000_050,
               answers: [{ questionId: "q1", answerType: "yes_no", value: false }],
             },

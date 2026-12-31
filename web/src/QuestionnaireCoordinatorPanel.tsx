@@ -171,6 +171,7 @@ type QuestionnaireCoordinatorPanelProps = {
   onQuestionnaireRelaysInputChange?: (value: string) => void;
   onConfigureQuestionnaireRelays?: () => void;
   onConfigureWorker?: (questionnaireId: string) => void;
+  onNextGuardian?: () => void;
   onWorkerDelegationChange?: (delegation: WorkerDelegationCertificate | null) => void;
   onIssuerStatusChange?: (status: IssuerStatus) => void;
   onPublishedDefinitionChange?: (published: boolean) => void;
@@ -1182,6 +1183,8 @@ function escapeForPowerShellSingleQuotedString(value: string) {
 }
 
 type WorkerLauncherTarget = {
+  sha256?: string;
+  minimumVersion?: string;
   assetFilename: string;
   assetUrl: string;
   binaryFilename: string;
@@ -1202,7 +1205,8 @@ const WORKER_DEFAULT_RUST_LOG = "info,auditable_voting_worker=debug,nostr_relay_
 const WORKER_DEFAULT_POLL_SECONDS = "5";
 const WORKER_HEARTBEAT_SECONDS = "10";
 const WORKER_MINIMUM_VERSION = "0.1.52";
-const WORKER_RELEASE_DOWNLOAD_URL = "https://github.com/tidley/auditable-voting/releases/latest/download/auditable-voting-worker-linux-x64.tar.gz";
+const GUARDIAN_LINUX_SHA256 = "12859da437957b80bb3b8da306608db580b626c9d8b6e251be35d27a0f7c4b60";
+const GUARDIAN_LINUX_URL = `https://blossom.nsite.run/${GUARDIAN_LINUX_SHA256}`;
 const WORKER_AUTO_CONFIRM_HEARTBEAT_MAX_AGE_MS = 2 * 60 * 1000;
 
 function buildWorkerDirectCommand(input: {
@@ -1251,7 +1255,7 @@ function buildWorkerDirectCommand(input: {
       "$ParsedVersion = ($VersionOutput -split '\\s+')[1]",
       "if (-not $ParsedVersion) { throw 'Unable to determine audit proxy version.' }",
       "if ([version]$ParsedVersion -lt $RequiredVersion) {",
-      `  throw \"Audit proxy version $ParsedVersion is below minimum $RequiredVersion. Download the latest release from ${WORKER_RELEASE_DOWNLOAD_URL} before continuing.\"`,
+      `  throw \"Audit proxy version $ParsedVersion is below minimum $RequiredVersion. Download from ${input.target.assetUrl} before continuing.\"`,
       "}",
       "",
       'Write-Host "Starting Guardian $ParsedVersion. Keep this running. Check setup in the Guardian tab."',
@@ -1277,6 +1281,9 @@ function buildWorkerDirectCommand(input: {
     '    if [ ! -x "$AUDIT_PROXY_BINARY" ]; then echo "Guardian binary not executable." >&2; exit 1; fi',
     '  else',
     `    curl -L --fail "${escapeForDoubleQuotedBash(input.target.assetUrl)}" -o "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || exit 1`,
+    ...(input.target.sha256 ? [
+      `    echo "${input.target.sha256}  ${escapeForDoubleQuotedBash(input.target.assetFilename)}" | sha256sum -c - || exit 1`,
+    ] : []),
     `    tar -xzf "${escapeForDoubleQuotedBash(input.target.assetFilename)}" || exit 1`,
     `    chmod +x "./${escapedBinaryFilename}" || true`,
     legacyBinaryFilename ? `    if [ -e "./${escapedLegacyBinaryFilename}" ]; then chmod +x "./${escapedLegacyBinaryFilename}"; fi` : "",
@@ -1295,7 +1302,7 @@ function buildWorkerDirectCommand(input: {
     "    fi",
     "",
     '  fi',
-    `  WORKER_MINIMUM_VERSION="${WORKER_MINIMUM_VERSION}"`,
+    `  WORKER_MINIMUM_VERSION="${input.target.minimumVersion ?? WORKER_MINIMUM_VERSION}"`,
     '  WORKER_VERSION="$("$AUDIT_PROXY_BINARY" --version | awk \'{print $2}\')" || exit 1',
     "  if [ -z \"$WORKER_VERSION\" ]; then",
     '    echo "Unable to determine audit proxy version." >&2',
@@ -1308,7 +1315,7 @@ function buildWorkerDirectCommand(input: {
     '  WORKER_VERSION_VALUE="$(echo "$WORKER_VERSION" | awk -F. \'{printf "%d%03d%03d", $1, $2, $3}\')"',
     '  WORKER_MINIMUM_VERSION_VALUE="$(echo "$WORKER_MINIMUM_VERSION" | awk -F. \'{printf "%d%03d%03d", $1, $2, $3}\')"',
     "  if [ \"$WORKER_VERSION_VALUE\" -lt \"$WORKER_MINIMUM_VERSION_VALUE\" ]; then",
-    `    echo "Audit proxy version $WORKER_VERSION is below minimum $WORKER_MINIMUM_VERSION. Download the latest release from ${WORKER_RELEASE_DOWNLOAD_URL} before continuing." >&2`,
+    `    echo "Audit proxy version $WORKER_VERSION is below minimum $WORKER_MINIMUM_VERSION. Download from ${input.target.assetUrl} before continuing." >&2`,
     "    exit 1",
     "  fi",
     "",
@@ -1957,6 +1964,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
   const autoConfirmWorkerKeyRef = useRef<string | null>(null);
   const autoConfirmWorkerInFlightRef = useRef(false);
   const [guardianFailed, setGuardianFailed] = useState(false);
+  const [unconfirmedConfig, setUnconfirmedConfig] = useState<string | null>(null);
   const [configuringGuardian, setConfiguringGuardian] = useState(false);
   const [quickStart, setQuickStart] = useState<{ target: string; copiedAt: number } | null>(null);
   const [coordinatorNpub, setCoordinatorNpub] = useState("");
@@ -1965,6 +1973,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
   useEffect(() => {
     setQuickStart(null);
     setGuardianFailed(false);
+    setUnconfirmedConfig(null);
     autoConfirmWorkerKeyRef.current = null;
   }, [guardianTarget]);
   const { isCopied: isCopyLabelActive, showCopied: showCopyLabel } = useTransientCopiedLabel();
@@ -2008,6 +2017,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
   const [definitionPublishStartedAt, setDefinitionPublishStartedAt] = useState<string | null>(null);
   const [definitionPublishSucceededAt, setDefinitionPublishSucceededAt] = useState<string | null>(null);
   const [isDefinitionPublishInFlight, setIsDefinitionPublishInFlight] = useState(false);
+  const [previewGuardian, setPreviewGuardian] = useState(false);
   const [statePublishDiagnostic, setStatePublishDiagnostic] = useState<QuestionnairePublishDiagnostic>({
     attempted: false,
     succeeded: false,
@@ -2204,6 +2214,7 @@ export default function QuestionnaireCoordinatorPanel(props: QuestionnaireCoordi
     : null;
   const selectedQuestionnaireIsKnownPublished = selectedQuestionnaireHasPublishedSignal;
   const publishedDefinition = selectedQuestionnaireIsKnownPublished;
+  useEffect(() => setPreviewGuardian(false), [questionnaireId, publishedDefinition]);
   useEffect(() => {
     props.onPublishedDefinitionChange?.(publishedDefinition);
   }, [props.onPublishedDefinitionChange, publishedDefinition]);
@@ -3627,18 +3638,17 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           ? selectedWorkerStatus.workerNpub
           : active.workerNpub;
         return {
-          label: "Guardian",
+          label: t("guardian"),
           text: normaliseWorkerNpub(workerNpub),
         };
       }
     }
     return {
-      label: "Organiser",
-      text: coordinatorNpub.trim() || "Unknown",
+      label: t("roleOrganiser"),
+      text: coordinatorNpub.trim() || t("unknownValue"),
     };
-  }, [activeWorkerDelegation, coordinatorNpub, lastWorkerRevocationState, selectedWorkerStatus]);
+  }, [activeWorkerDelegation, coordinatorNpub, lastWorkerRevocationState, selectedWorkerStatus, t]);
   const workerReleaseBaseUrl = "https://github.com/tidley/auditable-voting/releases/latest/download";
-  const workerHelperDownloadUrl = `${workerReleaseBaseUrl}/auditable-voting-worker-linux-x64.tar.gz`;
   const workerLinuxArm64DownloadUrl = `${workerReleaseBaseUrl}/auditable-voting-worker-linux-arm64.tar.gz`;
   const workerLinuxArmv7DownloadUrl = `${workerReleaseBaseUrl}/auditable-voting-worker-linux-armv7.tar.gz`;
   const workerWindowsDownloadUrl = `${workerReleaseBaseUrl}/auditable-voting-worker-windows-x64.zip`;
@@ -3649,8 +3659,10 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
   );
   const workerLauncherTargets = useMemo<Record<string, WorkerLauncherTarget>>(() => ({
     linuxX64: {
-      assetFilename: "auditable-voting-worker-linux-x64.tar.gz",
-      assetUrl: workerHelperDownloadUrl,
+      assetFilename: "auditable-voting-worker-linux-x64-musl.tar.gz",
+      assetUrl: GUARDIAN_LINUX_URL,
+      sha256: GUARDIAN_LINUX_SHA256,
+      minimumVersion: "0.1.53",
       binaryFilename: "auditable-voting-worker-linux-x64",
       legacyBinaryFilename: "auditable-voting-worker",
       shell: "bash",
@@ -3684,7 +3696,6 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
       shell: "bash",
     },
   }), [
-    workerHelperDownloadUrl,
     workerLinuxArm64DownloadUrl,
     workerLinuxArmv7DownloadUrl,
     workerMacOsArm64DownloadUrl,
@@ -4783,6 +4794,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     definitionEventIdOverride?: string | null;
     definitionHashOverride?: string | null;
     forceConfigSync?: boolean;
+    retryConfigFor?: string;
     onSending?: () => void;
   }) {
     const electionId = questionnaireId.trim();
@@ -4952,7 +4964,15 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     }
     try {
       if (!canReuseActiveDelegation || options?.forceConfigSync) options?.onSending?.();
-      const dmResult = canReuseActiveDelegation && !options?.forceConfigSync ? null : await publishOptionAWorkerDelegationDm({
+      if (options?.retryConfigFor) {
+        const current = loadStoredWorkerDelegation(electionId);
+        if (!canReuseActiveDelegation || options.retryConfigFor !== delegation.delegationId
+          || current?.activeDelegation?.delegationId !== delegation.delegationId
+          || current.lastRevocation?.delegationId === delegation.delegationId) {
+          throw new Error("Guardian selection changed. Check this round before retrying.");
+        }
+      }
+      const dmResult = canReuseActiveDelegation && (!options?.forceConfigSync || options.retryConfigFor) ? null : await publishOptionAWorkerDelegationDm({
         signer: createSignerService(),
         recipientNpub: workerNpub,
         delegation,
@@ -5089,7 +5109,9 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           });
         }
         if (configDmResult.successes === 0) {
-          throw new Error("Audit proxy configuration could not reach any relay.");
+          stillCurrent();
+          setUnconfirmedConfig(delegation.delegationId);
+          throw new Error(t("guardianConfigUnconfirmed"));
         }
         const current = stillCurrent();
         if (current.lastConfigVersion === workerElectionConfigSnapshot.configVersion) {
@@ -5135,14 +5157,17 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
   }
 
   const guardianConfigKey = [guardianTarget, delegatedWorkerCapabilities.join(",")].join(":");
-  async function confirmGuardian(manual: boolean) {
+  async function confirmGuardian(manual: boolean, retryConfigFor?: string) {
     if (autoConfirmWorkerInFlightRef.current) return;
     autoConfirmWorkerInFlightRef.current = true;
     autoConfirmWorkerKeyRef.current = guardianConfigKey;
     setGuardianFailed(false);
+    setUnconfirmedConfig(null);
+    setStatus(null);
     setQuickStart(null);
     try {
       if (!await delegateToWorker({
+        retryConfigFor,
         forceConfigSync: manual || quickStartAt !== null,
         onSending: () => setConfiguringGuardian(true),
       })) {
@@ -5340,6 +5365,16 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
     });
   }, [props.setupFocusSignal, props.setupFocusTarget, titleReady]);
 
+  const goLiveButton = !publishedDefinition && (
+    <UiButton icon='uploadLine' className='simple-voter-primary' isDisabled={!canPublishDraft || isDefinitionPublishInFlight}
+      onPress={() => {
+        setPreviewGuardian(false);
+        setIsDefinitionPublishInFlight(true);
+        void publishDefinition().finally(() => setIsDefinitionPublishInFlight(false));
+      }}>
+      {isDefinitionPublishInFlight ? t("actionGoingLive") : t("actionGoLive")}
+    </UiButton>
+  );
   const hasParticipantsNotice = Boolean((publishValidation && !publishValidation.valid) || statusNotice);
   const showEmptyRosterRoundNotice = showNewRoundPublishOnly && !props.canApplyAdmissionsOnPublish;
   const hasBuildSideActions = Boolean(
@@ -6322,9 +6357,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                     <li className={descriptionReady ? "is-ready" : ""}><UiIcon name='check' />{t("voteDescription")}</li>
                     <li className={questions.length > 0 && questions.every(isQuestionDraftValid) ? "is-ready" : ""}><UiIcon name='check' />{questions.length} {questions.length === 1 ? t("voterQuestion") : t("questions")}</li>
                   </ul>
-                  <UiButton icon='uploadLine' className='simple-voter-primary' isDisabled={!canPublishDraft || isDefinitionPublishInFlight} onPress={() => void publishDefinition()}>
-                    {isDefinitionPublishInFlight ? t("actionGoingLive") : t("actionGoLive")}
-                  </UiButton>
+                  {!props.onNextGuardian && goLiveButton}
                 </section>
               ) : null}
 
@@ -6397,6 +6430,7 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                       <p className='simple-voter-note'>{!selectedQuestionnaireIsKnownPublished ? t("guardianGoLive")
                         : connectionTone === 'active' ? t("guardianProcessing")
                         : connectionTone === 'sent' ? t("guardianAddVoters")
+                        : guardianFailed && unconfirmedConfig ? t("guardianKeepRunning")
                         : guardianFailed ? t("guardianCheck")
                         : configuringGuardian || awaitingQuickStart ? t("guardianWait")
                         : quickStartAt ? t("guardianRetry")
@@ -6404,11 +6438,17 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                         : t("guardianCheck")}</p>
                       {paperWarning ? <p className='simple-voter-note'>{paperWarning}</p> : null}
                       {isProxyBuildPage && guardianFailed ? statusNotice : null}
+                      {isProxyBuildPage && guardianFailed && unconfirmedConfig && (
+                        <UiButton icon='refresh' className='simple-voter-primary'
+                          onPress={() => void confirmGuardian(true, unconfirmedConfig)}>
+                          {t("guardianRetryConfig")}
+                        </UiButton>
+                      )}
                       {workerStatusNotice ? <p className='simple-voter-note' role='status'>{t(workerStatusNotice)}</p> : null}
                     </div>
                   </div>
-                  <details key={guardianConfigured ? "restart" : "setup"} className='simple-organiser-disclosure guardian-setup' open={!guardianConfigured}>
-                    <summary>{guardianConfigured ? t("guardianRestart") : t("guardianStart")}</summary>
+                  <details key={guardianConfigured ? "restart" : "setup"} className='simple-organiser-disclosure guardian-setup' open={!guardianConfigured && !(guardianFailed && unconfirmedConfig)}>
+                    <summary>{guardianConfigured || guardianOnline ? t("guardianRestart") : t("guardianStart")}</summary>
                       <p className='simple-voter-note'>{t("guardianRun")}</p>
                       <div className='simple-delegate-launch-controls'>
                         <UiSelect
@@ -6431,6 +6471,11 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
                           {isCopyLabelActive("worker-direct-command") ? t("actionCopied") : t("guardianCopyCommand")}
                         </UiButton>
                       </div>
+                      {selectedWorkerDownloadTarget === "linuxX64" ? (
+                        <a className='guardian-download' href={GUARDIAN_LINUX_URL} target='_blank' rel='noopener noreferrer'>
+                          {t("guardianDownload")} · Linux x64 · Blossom
+                        </a>
+                      ) : null}
                       <p className='guardian-warning'>{t("guardianWarning")}</p>
                   </details>
                 </section>
@@ -6678,6 +6723,22 @@ function setQuestionType(index: number, type: QuestionnaireQuestionDraft["type"]
           </div>
         </div>
       </section>
+      {props.onNextGuardian && !isProxyBuildPage && (
+        <nav className='simple-organiser-next simple-prepare-next' aria-label={t("nextStep")}>
+          {previewGuardian && !publishedDefinition && (
+            <p className='simple-voter-note' role='status'>{t("guardianDraftHint")}</p>
+          )}
+          {goLiveButton}
+          <UiButton icon='chevronRight' iconPosition='end' className='simple-voter-secondary'
+            isDisabled={isDefinitionPublishInFlight}
+            onPress={() => {
+              if (publishedDefinition || previewGuardian) props.onNextGuardian?.();
+              else setPreviewGuardian(true);
+            }}>
+            {previewGuardian && !publishedDefinition ? t("guardianPreview") : `${t("actionNext")}: ${t("guardian")}`}
+          </UiButton>
+        </nav>
+      )}
       {publishConfirmDialog}
     </>
   );

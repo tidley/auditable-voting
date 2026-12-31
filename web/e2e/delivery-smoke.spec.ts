@@ -31,8 +31,8 @@ test("resident email admission: one import, editable table, masked codes and exa
   const section = page.getByRole("region", { name: "Resident email admission" });
   await expect(section.locator("input[type='file']")).toHaveCount(1);
   await expect(section.getByRole("button", { name: "Import", exact: true })).toHaveCount(1);
-  await expect(section.getByRole("button", { name: "Export", exact: true })).toHaveCount(1);
-  await expect(section.getByRole("button", { name: "Set defaults", exact: true })).toHaveCount(1);
+  await expect(section.getByRole("button", { name: "Export", exact: true })).toHaveCount(0);
+  await expect(section.getByRole("button", { name: "Use 24 hours", exact: true })).toHaveCount(0);
 
   await importCsv(page);
   await expect(section.getByText("3 residents imported.")).toBeVisible();
@@ -40,9 +40,9 @@ test("resident email admission: one import, editable table, masked codes and exa
   await expect(residents.locator("tbody tr")).toHaveCount(3);
   await expect(section.getByRole("textbox", { name: "Name for row resident-row-1" })).toHaveValue("Alice Archer");
 
-  await section.getByRole("button", { name: "Set defaults" }).click();
+  await section.getByRole("button", { name: "Use 24 hours" }).click();
   await expect(section.getByText("Default expiry set to 24 hours from now.")).toBeVisible();
-  await expect(page.getByRole("spinbutton", { name: /^year,/ })).toHaveAttribute("aria-valuenow", String(new Date().getFullYear()));
+  await expect(page.getByRole("spinbutton", { name: /^year,/ })).toHaveAttribute("aria-valuenow", String(new Date(Date.now() + 86400000).getFullYear()));
   await section.getByRole("button", { name: "Generate admission codes" }).click();
   await expect(section.getByRole("button", { name: "Choose date and time Code expiry" })).toBeDisabled();
 
@@ -51,8 +51,16 @@ test("resident email admission: one import, editable table, masked codes and exa
     await expect(row.locator("code")).toHaveText("•••••-•••••");
     await expect(row.getByRole("button", { name: "Copy code", exact: true })).toHaveCount(0);
   }
+  for (const width of [320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 780 });
+    expect(await section.locator(".simple-resident-table-wrap").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await section.getByRole("button", { name: "Copy email · alice@example.test" }).click();
+  const mail = await page.evaluate(() => navigator.clipboard.readText());
+  expect(mail).not.toContain("Bob Baker");
   await section.getByRole("button", { name: "Reveal code for resident 401" }).click();
   const firstCode = await section.getByLabel("Code for resident 401", { exact: true }).locator("code").innerText();
+  expect(mail).toContain(`#admission_code=${firstCode.replace("-", "")}`);
   expect(firstCode).toMatch(/^[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{5}$/);
   await section.getByRole("button", { name: "Copy code for resident 401" }).click();
   await expect(section.getByRole("button", { name: "Copied code for resident 401", exact: true })).toBeVisible();
@@ -61,7 +69,7 @@ test("resident email admission: one import, editable table, masked codes and exa
   await expect(section.getByRole("button", { name: "Add row" })).toBeDisabled();
 
   const downloadEvent = page.waitForEvent("download");
-  await section.getByRole("button", { name: "Export", exact: true }).click();
+  await section.getByRole("button", { name: "Export codes", exact: true }).click();
   const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe("resident-admission-emails-resident-email-harness.csv");
   const path = test.info().outputPath("admission-bundle.csv");
@@ -82,7 +90,7 @@ test("resident email admission: one import, editable table, masked codes and exa
   await page.reload();
   await expect(section.getByRole("table", { name: "Residents" })).toHaveCount(0);
   await expect(section.locator("[aria-label^='Code for resident']")).toHaveCount(0);
-  await expect(section.getByRole("button", { name: "Export" })).toBeDisabled();
+  await expect(section.getByRole("button", { name: "Export" })).toHaveCount(0);
   await importCsv(page, [
     "masters_list_number,email,phone,name",
     "401,alice@example.test,,Alice",
@@ -129,7 +137,7 @@ test("connecting the local sender enables Send emails and updates Delivery", asy
   await page.goto("/e2e/resident-email-harness.html");
   const section = page.getByRole("region", { name: "Resident email admission" });
   await importCsv(page);
-  await section.getByRole("button", { name: "Set defaults" }).click();
+  await section.getByRole("button", { name: "Use 24 hours" }).click();
   await section.getByRole("button", { name: "Generate admission codes" }).click();
   await expect(section.getByLabel("Code for resident 401", { exact: true })).toBeVisible();
   await expect(section.getByLabel("Email sender", { exact: true })).toHaveValue("smtp");
@@ -147,10 +155,10 @@ test("loads an exported delivery bundle on the local origin and sends it", async
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ service: "auditable-voting-email-sender", version: 1, transports: ["smtp"], maxRecipients: 1000 }),
+      body: JSON.stringify({ service: "auditable-voting-email-sender", version: 1, transports: ["smtp"], emailLanguages: ["en", "fr", "ta"], maxRecipients: 1000 }),
     });
   });
-  let submitted: { transport?: string; bundleCsv?: string } = {};
+  let submitted: { transport?: string; bundleCsv?: string; languages?: string[] } = {};
   await page.route("**/__email/send", async (route) => {
     submitted = route.request().postDataJSON();
     await route.fulfill({
@@ -177,11 +185,21 @@ test("loads an exported delivery bundle on the local origin and sends it", async
   });
   const section = page.getByRole("region", { name: "Resident email admission" });
   await expect(section.getByText(/Exported delivery bundle loaded: 1 recipient/)).toBeVisible();
+  await expect(section.getByLabel("English", { exact: true })).toBeChecked();
+  await section.getByRole("button", { name: "Select all", exact: true }).click();
+  await expect(section.getByLabel("Français", { exact: true })).toBeChecked();
+  await expect(section.getByLabel("தமிழ்", { exact: true })).toBeChecked();
+  await section.getByRole("button", { name: "Copy email · alice@example.test" }).click();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain("Request ballot");
+  expect(text).toContain("Demander un bulletin");
+  expect(text).toContain("வாக்குச்சீட்டு கோரு");
   await expect(section.getByRole("button", { name: "Generate admission codes" })).toHaveCount(0);
   await section.getByRole("button", { name: "Send emails", exact: true }).click();
   await expect(section.getByText("Email delivery: 1 sent, 0 already sent, 0 failed.")).toBeVisible();
   expect(submitted.transport).toBe("smtp");
   expect(submitted.bundleCsv).toBe(bundle);
+  expect(submitted.languages).toEqual(["en", "fr", "ta"]);
 });
 
 test("sends through a configured remote relay with NIP-98 auth", async ({ page }) => {
@@ -227,11 +245,11 @@ test("sends through a configured remote relay with NIP-98 auth", async ({ page }
 
   await page.goto("/e2e/resident-email-harness.html");
   const section = page.getByRole("region", { name: "Resident email admission" });
+  await importCsv(page);
+  await section.getByRole("button", { name: "Use 24 hours" }).click();
+  await section.getByRole("button", { name: "Generate admission codes" }).click();
   await section.getByText("Remote email relay (optional)", { exact: true }).click();
   await section.getByLabel("Remote email relay URL", { exact: true }).fill("https://relay.test");
-  await importCsv(page);
-  await section.getByRole("button", { name: "Set defaults" }).click();
-  await section.getByRole("button", { name: "Generate admission codes" }).click();
   await expect(section.getByLabel("Code for resident 401", { exact: true })).toBeVisible();
   await expect(section.getByLabel("Email sender", { exact: true })).toHaveValue("smtp");
   await section.getByRole("button", { name: "Send emails", exact: true }).click();

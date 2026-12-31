@@ -494,6 +494,7 @@ export function saveVoterState(input: {
   writeJson(keys.draftResponses, input.state.draftResponses);
   writeJson(keys.submission, {
     submission: input.state.submission,
+    pendingDelivery: input.state.pendingDelivery ?? null,
     submissions: input.state.submissions ?? {},
     responseNsec: input.state.responseNsec ?? null,
     responseNpub: input.state.responseNpub ?? null,
@@ -566,6 +567,7 @@ export function loadVoterState(input: {
   const draftResponses = readJson<VoterElectionLocalState["draftResponses"]>(keys.draftResponses, []);
   const submissionPart = readJson<{
     submission?: BallotSubmission | null;
+    pendingDelivery?: VoterElectionLocalState["pendingDelivery"];
     submissions?: Record<string, BallotSubmission>;
     responseNsec?: string | null;
     responseNpub?: string | null;
@@ -633,6 +635,7 @@ export function loadVoterState(input: {
     responseNpub: submissionPart && !("type" in submissionPart) ? submissionPart.responseNpub ?? null : submission?.responseNpub ?? null,
     draftResponses,
     submission,
+    pendingDelivery: submissionPart && !("type" in submissionPart) ? submissionPart.pendingDelivery ?? null : null,
     submissions,
     submissionAccepted: acceptance.submissionAccepted ?? null,
     submissionAcceptedAt: acceptance.submissionAcceptedAt ?? null,

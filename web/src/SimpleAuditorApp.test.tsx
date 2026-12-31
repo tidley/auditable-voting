@@ -56,6 +56,39 @@ afterEach(() => {
 });
 
 describe("SimpleAuditorApp", () => {
+  it("keeps all Observer interface languages available across English-only and translated rounds", async () => {
+    setupTransportMocks();
+    const first = makeDefinitionEntry("q_first", "First", 1_777_000_200);
+    first.definition.translations = { title: { en: "First", fr: "Premier", ta: "   " } };
+    transportMocks.fetchQuestionnaireDefinitions.mockResolvedValue([first, definitions[1]]);
+    const { LanguageProvider } = await import("./i18n/LanguageContext");
+    const { LanguageSwitcher } = await import("./i18n/LanguageSwitcher");
+    const { default: SimpleAuditorApp } = await import("./SimpleAuditorApp");
+    render(<LanguageProvider initialLocale="fr"><LanguageSwitcher /><SimpleAuditorApp /></LanguageProvider>);
+    const choices = () => Array.from(document.querySelectorAll<HTMLOptionElement>(".av-language-switcher option"), o => o.value);
+    expect((await screen.findByLabelText("Tour")).textContent).toContain("Premier");
+    expect(choices()).toEqual(["en", "fr", "ta"]);
+    expect(screen.getByLabelText("Rechercher")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Actualiser" })).toBeTruthy();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Rechercher"), "Premier");
+    expect(screen.getByLabelText("Tour").textContent).toContain("Premier");
+    await user.clear(screen.getByLabelText("Rechercher"));
+    await user.selectOptions(screen.getByLabelText("Tour"), "definition_q_second");
+    const selectedTitle = (label: string) => (screen.getByLabelText(label) as HTMLSelectElement).selectedOptions[0]?.textContent;
+    await waitFor(() => expect(selectedTitle("Tour")).toContain("Second questionnaire"));
+    expect(choices()).toEqual(["en", "fr", "ta"]);
+    await user.selectOptions(screen.getByLabelText("Langue"), "ta");
+    expect(selectedTitle("சுற்று")).toContain("Second questionnaire");
+    expect(screen.getByRole("button", { name: "புதுப்பி" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "முடிவுகள்" })).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText("மொழி"), "fr");
+    expect(selectedTitle("Tour")).toContain("Second questionnaire");
+    expect(screen.getByRole("button", { name: "Résultats" })).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText("Tour"), "definition_q_first");
+    await waitFor(() => expect(screen.getByLabelText("Tour").textContent).toContain("Premier"));
+  });
+
   it("fetches responses for the newly selected round", async () => {
     const user = userEvent.setup();
     setupTransportMocks();

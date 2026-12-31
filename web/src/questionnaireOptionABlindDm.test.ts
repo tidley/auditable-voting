@@ -17,6 +17,7 @@ import {
   parseOptionAParticipantStatusDmContent,
   parsePrivateQueueMessage,
   publishOptionABlindRequestDm,
+  publishOptionAWorkerElectionConfigDm,
   publishOptionAParticipantStatusDm,
   type OptionAParticipantStatus,
 } from "./questionnaireOptionABlindDm";
@@ -193,6 +194,35 @@ describe("questionnaireOptionABlindDm", () => {
     expect(await fetchOptionAWorkerStatusDmsWithNsec(options)).toEqual([]);
     querySync.mockResolvedValue([wrap(worker)]);
     expect(await fetchOptionAWorkerStatusDmsWithNsec(options)).toEqual([snapshot]);
+  });
+
+  it("retries the identical Guardian config wrap only on transient failure without any acknowledgement", async () => {
+    const workerNpub = nip19.npubEncode(getPublicKey(generateSecretKey()));
+    const signer = makeSigner();
+    const sign = vi.spyOn(signer, "signEvent");
+    const send = () => publishOptionAWorkerElectionConfigDm({
+      signer, recipientNpub: workerNpub, relays: ["wss://slow.test", "wss://blocked.test"],
+      snapshot: {
+        type: "worker_election_config", schemaVersion: 1, electionId: "round", delegationId: "delegation",
+        configVersion: 1, coordinatorNpub: nip19.npubEncode("f".repeat(64)), workerNpub, sentAt: new Date().toISOString(),
+      },
+    });
+    queueNostrPublish.mockImplementation(async (fn) => fn());
+    publishToRelaysStaggered.mockImplementation(async (publishOne, relays: string[]) =>
+      Promise.allSettled(relays.slice(0, 2).map(relay => publishOne(relay))));
+    publish.mockImplementationOnce(() => [Promise.reject(new Error("publish timed out"))])
+      .mockImplementationOnce(() => [Promise.reject(new Error("blocked: relay policy"))])
+      .mockImplementation(() => [Promise.resolve("")]);
+    const result = await send();
+    expect(result.successes).toBe(1);
+    expect(result.failures).toBe(1);
+    expect(publish).toHaveBeenCalledTimes(3);
+    expect(publish.mock.calls[2][0]).toEqual(publish.mock.calls[0][0]);
+    expect(publish.mock.calls[2][1].id).toBe(publish.mock.calls[0][1].id);
+    expect(sign).toHaveBeenCalledTimes(1);
+    publish.mockImplementationOnce(() => [Promise.reject(new Error("publish timed out"))]);
+    expect((await send()).successes).toBe(1);
+    expect(publish).toHaveBeenCalledTimes(5);
   });
 
   it("publishes a blind request DM as gift-wrapped event", async () => {

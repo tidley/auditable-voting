@@ -26,6 +26,26 @@ export interface ResidentCsvRow {
   name?: string;
 }
 
+/** Keep each recipient paired with their own original link, code and expiry. */
+export function readDeliveryRows(csv: string): EmailDeliveryBundleRow[] {
+  const [header, ...records] = parseCsvRecords(csv.replace(/^\uFEFF/, ""));
+  if (!header) return [];
+  const fields = header.map(name => name.trim().toLowerCase());
+  return records.map(record => {
+    const get = (key: string) => record[fields.indexOf(key)]?.trim() ?? "";
+    return {
+      mastersListNumber: get("masters_list_number"),
+      email: get("email"),
+      name: get("name"),
+      phone: get("phone"),
+      code: get("code"),
+      expiresAt: get("expires_at"),
+      questionnaireTitle: get("questionnaire_title"),
+      voteUrl: get("vote_url"),
+    };
+  });
+}
+
 /**
  * Build the editable roster export used before admission codes are generated.
  */
@@ -103,13 +123,8 @@ export function parseResultsCsv(csvContent: string): DeliveryResultRow[] {
   if (!csvContent || csvContent.trim().length === 0) {
     return [];
   }
-  const lines = csvContent.split(/\r?\n/).filter((line) => line.trim().length > 0);
-  if (lines.length <= 1) {
-    return [];
-  }
   const rows: DeliveryResultRow[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const fields = parseCsvLine(lines[i]);
+  for (const fields of parseCsvRecords(csvContent).slice(1)) {
     const mastersListNumber = fields[0]?.trim() ?? "";
     if (!mastersListNumber) {
       continue;
@@ -123,10 +138,11 @@ export function parseResultsCsv(csvContent: string): DeliveryResultRow[] {
 }
 
 /**
- * Parse a single CSV line, handling quoted fields (RFC 4180).
+ * Parse records, including quotes, commas and line breaks inside fields.
  */
-function parseCsvLine(line: string): string[] {
-  const fields: string[] = [];
+function parseCsvRecords(line: string): string[][] {
+  const records: string[][] = [];
+  let fields: string[] = [];
   let current = "";
   let inQuotes = false;
   let i = 0;
@@ -149,6 +165,11 @@ function parseCsvLine(line: string): string[] {
       if (ch === '"') {
         inQuotes = true;
         i++;
+      } else if (ch === "\n" || ch === "\r") {
+        if (fields.length || current.trim()) records.push([...fields, current]);
+        fields = [];
+        current = "";
+        i++;
       } else if (ch === ",") {
         fields.push(current);
         current = "";
@@ -159,6 +180,6 @@ function parseCsvLine(line: string): string[] {
       }
     }
   }
-  fields.push(current);
-  return fields;
+  if (fields.length || current.trim()) records.push([...fields, current]);
+  return records;
 }

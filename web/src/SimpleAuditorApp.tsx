@@ -29,7 +29,8 @@ import {
   type QuestionnaireResultSummary,
   type QuestionnaireStateEvent,
 } from "./questionnaireProtocol";
-import { resolveLocalised } from "./i18n/resolveLocale";
+import { resolveLocalised, translatedText } from "./i18n/resolveLocale";
+import { useLocaleSafe, useTSafe } from "./i18n/LanguageContext";
 import { decryptQuestionnaireBlindResponseAnswers } from "./questionnaireResponsePublish";
 import {
   parseQuestionnaireBlindResponseEvent,
@@ -115,6 +116,7 @@ const AUDITOR_RESPONSE_AUTO_REFRESH_MS = 60_000;
 const AUDITOR_LIST_AUTO_REFRESH_MS = 120_000;
 
 type AuditorQuestionnaireEntry = {
+  translations?: QuestionnaireDefinition["translations"];
   questionnaireId: string;
   title: string;
   description: string;
@@ -150,7 +152,7 @@ type AuditorMemoryCache = {
   selectedResultSummary: QuestionnaireResultSummary | null;
   selectedWorkerDelegationStatus: QuestionnaireWorkerDelegationStatus | null;
   questionnaireRefreshStatus: string | null;
-  responseRefreshStatus: string | null;
+  responseRefreshStatus: "selectRound" | "responsesRefreshFailed" | "refreshError" | null;
 };
 
 type SimpleAuditorAppProps = {
@@ -293,7 +295,7 @@ export default function SimpleAuditorApp({
   const [searchQuery, setSearchQuery] = useState("");
   const [observerDecryptNsec, setObserverDecryptNsec] = useState("");
   const [questionnaireRefreshStatus, setQuestionnaireRefreshStatus] = useState<string | null>(() => auditorMemoryCache.questionnaireRefreshStatus);
-  const [responseRefreshStatus, setResponseRefreshStatus] = useState<string | null>(() => (
+  const [responseRefreshStatus, setResponseRefreshStatus] = useState<AuditorMemoryCache["responseRefreshStatus"]>(() => (
     canUseCachedSelection ? auditorMemoryCache.responseRefreshStatus : null
   ));
   const [filterMenuMount, setFilterMenuMount] = useState<HTMLElement | null>(null);
@@ -435,6 +437,7 @@ export default function SimpleAuditorApp({
          const previousEntry = previousEntriesById.get(entry.event.id);
         entries.push({
           questionnaireId: id,
+          translations: entry.definition.translations,
           title: resolveLocalised(entry.definition.title, "en") || "Untitled questionnaire",
           description: resolveLocalised(entry.definition.description ?? "", "en"),
           coordinatorNpub,
@@ -505,7 +508,7 @@ export default function SimpleAuditorApp({
       setSelectedLiveStateEvent((previous) => (previous === null ? previous : null));
       setSelectedResultSummary((previous) => (previous === null ? previous : null));
       setSelectedWorkerDelegationStatus((previous) => (previous === null ? previous : null));
-      const nextStatus = "Choose a questionnaire round.";
+      const nextStatus = "selectRound";
       setResponseRefreshStatus((previous) => (previous === nextStatus ? previous : nextStatus));
       return;
     }
@@ -695,6 +698,7 @@ export default function SimpleAuditorApp({
          return {
            ...entry,
            ...(definition ? {
+             translations: definition.translations,
              title: resolveLocalised(definition.title, "en") || "Untitled questionnaire",
              description: resolveLocalised(definition.description ?? "", "en"),
              coordinatorNpub: normalizeToNpub(definition.coordinatorPubkey),
@@ -719,7 +723,7 @@ export default function SimpleAuditorApp({
     } catch {
       if (stale()) return;
       initialSelectedLoadDoneRef.current = true;
-      const nextStatus = "Failed to refresh questionnaire responses.";
+      const nextStatus = "responsesRefreshFailed";
       setResponseRefreshStatus((previous) => (previous === nextStatus ? previous : nextStatus));
     }
   }, [getFeed, urlPinnedCoordinatorNpub]);
@@ -832,7 +836,7 @@ export default function SimpleAuditorApp({
     const feed = getFeed(selectedId);
     const batch = resultBatch(async () => {
       await enqueueRefresh({ list: false, selected: true, liveOnly: true });
-    }, () => setResponseRefreshStatus("Refresh failed."));
+    }, () => setResponseRefreshStatus("refreshError"));
     const unsubscribe = subscribeQuestionnaireEventKinds({
       questionnaireId: selectedId,
       kinds: [
@@ -1007,6 +1011,8 @@ export default function SimpleAuditorApp({
       ?? null,
     [questionnaires, selectedDefinitionEventId, selectedQuestionnaireId],
   );
+  const { locale } = useLocaleSafe();
+  const t = useTSafe();
   const selectedDefinitionHistory = useMemo(
     () => questionnaires
       .filter((entry) => entry.questionnaireId === selectedQuestionnaireId)
@@ -1080,18 +1086,19 @@ export default function SimpleAuditorApp({
 
   function formatQuestionnaireTime(unix: number | null) {
     if (!unix) {
-      return "Not set";
+      return t("notSetValue");
     }
     return new Date(unix * 1000).toLocaleString();
   }
 
   function formatRoundOptionLabel(entry: AuditorQuestionnaireEntry) {
-    return `${entry.title} · ${formatQuestionnaireDisplayId(entry.questionnaireId)} · organiser ${deriveActorDisplayId(entry.coordinatorNpub)} · ${formatQuestionnaireTime(entry.createdAt)} · ${entry.eventId.slice(0, 12)}`;
+    const title = resolveLocalised(translatedText(entry.title, entry.translations?.title), locale);
+    return `${title} · ${formatQuestionnaireDisplayId(entry.questionnaireId)} · ${t("roleOrganiser").toLowerCase()} ${deriveActorDisplayId(entry.coordinatorNpub)} · ${formatQuestionnaireTime(entry.createdAt)} · ${entry.eventId.slice(0, 12)}`;
   }
 
   function formatDefinitionHistoryOptionLabel(entry: AuditorQuestionnaireEntry, index: number) {
-    const version = index === 0 ? "Initial / original" : `Revision ${index}`;
-    return `${version} · creator ${deriveActorDisplayId(entry.coordinatorNpub)} · event ${entry.eventId} · published ${formatQuestionnaireTime(entry.createdAt)} · ${entry.questions.length} question${entry.questions.length === 1 ? "" : "s"}`;
+    const version = index === 0 ? t("initialVersion") : t("revisionLabel").replace("{n}", String(index));
+    return `${version} · ${t("creatorLabel")} ${deriveActorDisplayId(entry.coordinatorNpub)} · ${t("eventLabel")} ${entry.eventId} · ${t("statusPublished").toLowerCase()} ${formatQuestionnaireTime(entry.createdAt)} · ${entry.questions.length} ${t(entry.questions.length === 1 ? "singleQuestion" : "questions").toLowerCase()}`;
   }
 
   function exportResults() {
@@ -1133,18 +1140,18 @@ export default function SimpleAuditorApp({
   const filterControls = questionnaires.length > 0 ? (
     <div className='simple-auditor-filters'>
       <UiTextField
-        label='Search'
+        label={t("observerSearch")}
         fieldClassName='simple-auditor-search-field'
         inputProps={{
           id: 'simple-auditor-search',
           value: searchQuery,
           onChange: (event) => setSearchQuery(event.target.value),
-          placeholder: 'Filter by questionnaire, organiser, Submission ID, or Submittor identity...',
+          placeholder: t("observerSearchHint"),
         }}
       />
       {filteredQuestionnaires.length > 0 ? (
         <UiSelect
-          label='Round'
+          label={t("observerRound")}
           id='simple-auditor-round'
           fieldClassName='simple-auditor-round-field'
           value={selectedQuestionnaire?.eventId ?? ''}
@@ -1163,16 +1170,16 @@ export default function SimpleAuditorApp({
           ))}
         </UiSelect>
       ) : (
-        <p className='simple-voter-note'>No questionnaire rounds found for the selected filters.</p>
+        <p className='simple-voter-note'>{t("noMatchingRound")}</p>
       )}
       <UiSelect
-        label='Questionnaire organiser identity'
+        label={t("roundOrganiser")}
         id='simple-auditor-coordinator-npub'
         fieldClassName='simple-auditor-organiser-field'
         value={selectedCoordinatorNpub}
         onChange={(event) => setSelectedCoordinatorNpub(event.target.value)}
       >
-        <option value=''>Any questionnaire organiser</option>
+        <option value=''>{t("anyOrganiser")}</option>
         {coordinatorSelectOptions.map((coordinatorNpub) => (
           <option key={coordinatorNpub} value={coordinatorNpub}>
             {coordinatorNpub}
@@ -1182,7 +1189,7 @@ export default function SimpleAuditorApp({
       {selectedQuestionnaire ? (
         <div className='simple-auditor-definition-history'>
           <UiSelect
-            label='Definition history'
+            label={t("definitionHistory")}
             id='simple-auditor-definition-history'
             fieldClassName='simple-auditor-definition-history-field'
             value={selectedQuestionnaire.eventId}
@@ -1203,7 +1210,7 @@ export default function SimpleAuditorApp({
               </option>
             ))}
           </UiSelect>
-          {selectedDefinitionHistory.length > 1 ? <p className='simple-voter-note'>Controls displayed questions and proof verification.</p> : null}
+          {selectedDefinitionHistory.length > 1 ? <p className='simple-voter-note'>{t("definitionHelp")}</p> : null}
         </div>
       ) : null}
     </div>
@@ -1211,7 +1218,7 @@ export default function SimpleAuditorApp({
   const filterPortal = filtersInMenu && filtersMenuOpen && filterMenuMount && filterControls
     ? createPortal((
       <div className='simple-account-menu-section simple-auditor-menu-filter-section' role='none'>
-        <p className='simple-account-menu-kicker'>Filters</p>
+        <p className='simple-account-menu-kicker'>{t("observerFilters")}</p>
         {filterControls}
       </div>
     ), filterMenuMount)
@@ -1230,7 +1237,7 @@ export default function SimpleAuditorApp({
       onPress={() => void refreshNow()}
       isDisabled={manualRefreshInFlight}
     >
-      {manualRefreshInFlight ? "Busy..." : "Refresh"}
+      {manualRefreshInFlight ? t("observerBusy") : t("actionRefresh")}
     </UiButton>
   );
   const refreshPortal = topBarActionsMount ? createPortal(refreshButton, topBarActionsMount) : null;
@@ -1250,10 +1257,10 @@ export default function SimpleAuditorApp({
             {questionnaires.length > 0 ? (
               filtersInMenu ? null : filterControls
             ) : shouldShowNoQuestionnaires ? (
-              <p className='simple-voter-empty'>No public questionnaire rounds discovered yet.</p>
+              <p className='simple-voter-empty'>{t("noPublicRounds")}</p>
             ) : null}
             {shouldShowResponseRefreshStatus ? (
-              <p className='simple-voter-note'>{responseRefreshStatus}</p>
+              <p className='simple-voter-note'>{responseRefreshStatus && t(responseRefreshStatus)}</p>
             ) : null}
           </section>
         ) : null}
@@ -1261,8 +1268,8 @@ export default function SimpleAuditorApp({
         <QuestionnaireResultsDashboard
           questionnaire={selectedQuestionnaire ? {
             questionnaireId: selectedQuestionnaire.questionnaireId,
-            title: selectedQuestionnaire.title,
-            description: selectedQuestionnaire.description,
+            title: resolveLocalised(translatedText(selectedQuestionnaire.title, selectedQuestionnaire.translations?.title), locale),
+            description: resolveLocalised(translatedText(selectedQuestionnaire.description, selectedQuestionnaire.translations?.description), locale),
             createdAt: selectedQuestionnaire.createdAt,
             openAt: selectedQuestionnaire.openAt,
             closeAt: selectedQuestionnaire.closeAt,
@@ -1282,24 +1289,24 @@ export default function SimpleAuditorApp({
           loadedInvalidCount={liveRejectedCount}
           publishedTotalsAvailable={selectedResultSummaryMatchesLoadedResponses}
           showSubmittedVotes={Boolean(selectedQuestionnaire)}
-          coordinatorLabel={selectedWorkerDelegationStatus?.state === "active" && selectedWorkerDelegationStatus.workerNpub ? "Proxy" : "Organiser"}
+          coordinatorLabel={selectedWorkerDelegationStatus?.state === "active" && selectedWorkerDelegationStatus.workerNpub ? t("proxyLabel") : t("roleOrganiser")}
           coordinatorText={selectedWorkerDelegationStatus?.state === "active" && selectedWorkerDelegationStatus.workerNpub
             ? normalizeToNpub(selectedWorkerDelegationStatus.workerNpub)
-            : selectedQuestionnaire?.coordinatorNpub || "Unknown"}
-          publishedAtLabel='Published'
+            : selectedQuestionnaire?.coordinatorNpub || t("unknownValue")}
+          publishedAtLabel={t("statusPublished")}
           publishedAtTime={Number(publishedAtTime)}
           canExportResults={canExportResults}
           onExportResults={exportResults}
           responseDecryptControls={(
             <div className='simple-auditor-decrypt-control'>
               <UiTextField
-                label='Decrypt answer details'
+                label={t("decryptDetails")}
                 inputProps={{
                   id: 'simple-auditor-decrypt-nsec',
                   type: 'password',
                   value: observerDecryptNsec,
                   onChange: (event) => setObserverDecryptNsec(event.target.value),
-                  placeholder: 'Organiser nsec...',
+                  placeholder: t("organiserSecretHint"),
                   autoComplete: 'off',
                   spellCheck: false,
                 }}
@@ -1312,22 +1319,22 @@ export default function SimpleAuditorApp({
           fallbackQuestionSummaryNote={null}
           emptyQuestionSummaryText={
             selectedResultSummary
-              ? "Published result summary contains no per-question aggregates, and no live answer payloads are available yet."
+              ? t("noAggregates")
               : selectedQuestionnaire && !initialSelectedLoadDoneRef.current && refreshInFlight
-                ? "Loading questionnaire results from Nostr relays..."
-                : "No published result summary or live verified submissions yet for this questionnaire."
+                ? t("loadingResults")
+                : t("noPublishedResults")
           }
           emptySelectionText={
             initialQuestionnaireListLoading
-              ? "Loading questionnaires from Nostr relays..."
-              : "Choose a questionnaire round to inspect results."
+              ? t("loadingRounds")
+              : t("selectResultsRound")
           }
           emptyResponsesText={
             selectedQuestionnaire && !initialSelectedLoadDoneRef.current && refreshInFlight
-              ? "Loading submitted responses from Nostr relays..."
-              : "No submitted responses found for this round yet."
+              ? t("loadingResponses")
+              : t("noRoundResponses")
           }
-          emptyResponseSelectionText='Choose a questionnaire round to inspect responses.'
+          emptyResponseSelectionText={t("selectResponsesRound")}
         />
       </section>
     </main>
@@ -1538,6 +1545,7 @@ export function matchesAuditorQuestionnaireSearch(
     coordinatorNpub: string;
     eventId: string;
     responseSearchValues?: string[];
+    translations?: QuestionnaireDefinition["translations"];
   },
   searchQuery: string,
 ) {
@@ -1549,10 +1557,12 @@ export function matchesAuditorQuestionnaireSearch(
     questionnaire.questionnaireId,
     questionnaire.title,
     questionnaire.description,
+    ...Object.values(questionnaire.translations?.title ?? {}),
+    ...Object.values(questionnaire.translations?.description ?? {}),
     questionnaire.coordinatorNpub,
     questionnaire.eventId,
     ...(questionnaire.responseSearchValues ?? []),
-  ].some((value) => value.toLowerCase().includes(query));
+  ].some((value) => typeof value === "string" && value.toLowerCase().includes(query));
 }
 
 function buildAuditorResponseDetailSearchValues(details: AuditorQuestionnaireResponseDetail[]) {
