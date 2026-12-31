@@ -197,8 +197,9 @@ test("rejects a bundle whose vote_url is for another election", async () => {
 });
 
 test("sends a valid bundle and keeps the response redacted", async () => {
-  const body = bodyFor();
+  const body = JSON.stringify({ electionId: ELECTION_ID, bundleCsv: BUNDLE, languages: ["fr", "ta"] });
   const response = await send(body, { origin: "https://tidley.github.io" });
+  assert.deepEqual(lastDeliveryOptions.languages, ["fr", "ta"]);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), "https://tidley.github.io");
   const result = await response.json();

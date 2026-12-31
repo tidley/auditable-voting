@@ -11,7 +11,7 @@ import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseAdmissionBundle, runBatch, smtpConfigFromEnv } from "./otp-send-email.mjs";
+import { emailLanguages, parseAdmissionBundle, runBatch, smtpConfigFromEnv } from "./otp-send-email.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_HOST = "127.0.0.1";
@@ -190,6 +190,7 @@ export function createEmailSenderServer(options = {}) {
       sendJson(res, 200, {
         service: SERVICE_NAME,
         version: 1,
+        emailLanguages,
         transports: configuredTransports(env),
         maxRecipients: MAX_RECIPIENTS,
       }, responseOrigin);
@@ -237,6 +238,7 @@ export function createEmailSenderServer(options = {}) {
         const result = await execute({
           transport,
           csvText: body.bundleCsv,
+          languages: body.languages,
           ledger: join(stateDir, "send-ledger.json"),
           results: join(stateDir, `results-${batchId}.csv`),
           api: env.CASHU_EMAIL_API || "https://cashu.email",

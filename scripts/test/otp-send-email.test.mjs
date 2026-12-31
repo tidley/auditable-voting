@@ -87,6 +87,20 @@ test("bundle parsing and email composition preserve exact registered admission d
   assert.match(dangerous.html, /A &amp; B/);
 });
 
+test("email languages stay together, in order, with a single recipient and a shared link", () => {
+  const { rows } = parseAdmissionBundle(BUNDLE);
+  const msg = buildAdmissionEmail(rows[0], "", ["ta", "fr", "ta"]);
+  assert.match(msg.subject, /^வாக்களிப்பதற்கான இணைப்பு/);
+  assert.match(msg.text, /வாக்குச்சீட்டு கோரு[\s\S]+Demander un bulletin/);
+  assert.doesNotMatch(msg.text, /Request ballot|Bob/);
+  assert.deepEqual([...msg.html.matchAll(/<section lang="(..)"/g)].map(m => m[1]), ["ta", "fr"]);
+  const links = msg.text.split("\n").filter(line => line.startsWith("https://"));
+  assert.equal(links.length, 2);
+  assert.equal(links[0], links[1]);
+  assert.throws(() => buildAdmissionEmail(rows[0], "", []), /Select at least one/);
+  assert.throws(() => buildAdmissionEmail(rows[0], "", ["es"]), /Select at least one/);
+});
+
 test("SMTP transport sends the exact generated code with recipient instructions and resumes safely", async () => {
   delete process.env.TEST_API_STUB;
   const paths = fixture();
@@ -106,8 +120,10 @@ test("SMTP transport sends the exact generated code with recipient instructions 
     smtpEnv: { SMTP_HOST: "smtp.example.test", SMTP_PORT: "587", SMTP_USER: "coordinator@example.test", SMTP_PASS: "secret", SMTP_FROM: "coordinator@example.test" },
     smtpTransport,
   };
-  await runBatch(options);
+  await runBatch({ ...options, languages: ["en", "fr", "ta"] });
   assert.equal(sent.length, 3);
+  assert.match(sent[0].text, /Demander un bulletin/);
+  assert.match(sent[0].text, /வாக்குச்சீட்டு கோரு/);
   assert.equal(sent[0].from, "coordinator@example.test");
   assert.equal(sent[0].to, "alice@example.test");
   assert.match(sent[0].text, /#admission_code=ABCD1234EF/);

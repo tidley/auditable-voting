@@ -1,4 +1,5 @@
-import { privateAdmissionLink } from "./admissionLink.mjs";
+import type { SupportedLocale } from "../i18n/types";
+import { buildAdmissionEmail, emailLanguages } from "./admissionLink.mjs";
 import { useLocaleSafe, useTSafe } from "../i18n/LanguageContext";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { QuestionnaireDefinition } from "../questionnaireProtocol";
@@ -7,7 +8,6 @@ import {
   batchDefaultExpiry,
   createPaperBallotAdmissionSheet,
   formatPaperBallotCode,
-  isPaperBallotCode,
   paperBallotExpiryToIsoUtc,
   type PrintablePaperBallotAdmission,
 } from "../paperBallotAdmission";
@@ -56,6 +56,7 @@ interface DeliveryPanelProps {
 type SenderTransport = "smtp" | "cashu";
 
 interface SenderHealth {
+  emailLanguages?: SupportedLocale[];
   service: string;
   transports: SenderTransport[];
   maxRecipients: number;
@@ -92,7 +93,7 @@ async function probeSenderHealth(endpoints: ReturnType<typeof emailSenderEndpoin
     throw new Error("Email sender unavailable.");
   }
   const transports = health.transports.filter((value): value is SenderTransport => value === "smtp" || value === "cashu");
-  return { service: health.service, transports, maxRecipients: health.maxRecipients };
+  return { service: health.service, transports, maxRecipients: health.maxRecipients, emailLanguages: health.emailLanguages };
 }
 
 export { batchDefaultExpiry } from '../paperBallotAdmission';
@@ -124,60 +125,22 @@ export function emailVoterUrl(voterUrl: string): string {
   }
 }
 
-function CopyEmail({ row }: { row: EmailDeliveryBundleRow }) {
+function CopyEmail({ row, languages }: { row: EmailDeliveryBundleRow; languages: SupportedLocale[] }) {
   const t = useTSafe();
-  const { locale } = useLocaleSafe();
   const { isCopied, showCopied } = useTransientCopiedLabel();
   const [manual, setManual] = useState("");
-  useEffect(() => setManual(""), [row.email, row.code, row.voteUrl, locale]);
-  const expiry = Date.parse(row.expiresAt);
   const key = row.mastersListNumber;
-  if (!isPaperBallotCode(row.code) || !Number.isFinite(expiry)) return null;
-  let url: string;
-  try {
-    url = privateAdmissionLink(row.voteUrl, row.code);
-  } catch {
-    return null;
-  }
+  const languageKey = languages.join(",");
+  useEffect(() => setManual(""), [row.email, row.code, row.voteUrl, languageKey]);
 
   async function copyEmail() {
-    const title = row.questionnaireTitle;
-    const until = new Date(expiry).toISOString().slice(0, 16).replace("T", " ") + " UTC";
-    const text = {
-      en: `Hello${row.name ? " " + row.name : ""},
-
-You’re invited to vote in “${title}”.
-Open the voter link on your device:
-${url}
-
-Expires: ${until}
-
-Choose “Request ballot”. Wait for your ballot, answer the questions and submit. Keep your vote reference.
-
-This link is for you alone. Please do not forward this email. Contact the organiser if you need help.`,
-      fr: `Bonjour${row.name ? " " + row.name : ""},
-
-Vous êtes invité à voter pour « ${title} ».
-Ouvrez ce lien sur votre appareil :
-${url}
-
-Expiration : ${until}
-
-Choisissez « Demander un bulletin ». Attendez votre bulletin, répondez aux questions et envoyez vos réponses. Conservez votre référence de vote.
-
-Ce lien est personnel. Ne transférez pas ce courriel. En cas de difficulté, contactez l’organisateur.`,
-      ta: `வணக்கம்${row.name ? " " + row.name : ""},
-
-“${title}” வாக்கெடுப்பில் பங்கேற்க உங்களை அழைக்கிறோம்.
-உங்கள் சாதனத்தில் இந்த இணைப்பைத் திறக்கவும்.
-${url}
-
-காலாவதி நேரம்: ${until}
-
-“வாக்குச்சீட்டு கோரு” என்பதைத் தேர்வுசெய்யவும். வாக்குச்சீட்டு வந்ததும் கேள்விகளுக்குப் பதிலளித்துச் சமர்ப்பிக்கவும். வாக்குக் குறிப்பைப் பாதுகாத்து வைக்கவும்.
-
-இந்த இணைப்பு உங்களுக்கு மட்டுமே. இந்த மின்னஞ்சலை யாருக்கும் அனுப்ப வேண்டாம். உதவிக்கு ஒருங்கிணைப்பாளரைத் தொடர்புகொள்ளவும்.`,
-    }[locale];
+    let text: string;
+    try {
+      text = buildAdmissionEmail(row, "", languages).text;
+    } catch {
+      setManual(t("invalidMailRow"));
+      return;
+    }
     if (await tryWriteClipboard(text)) {
       setManual("");
       showCopied(key);
@@ -203,6 +166,9 @@ ${url}
 export default function DeliveryPanel(props: DeliveryPanelProps) {
   const t = useTSafe();
   const { locale } = useLocaleSafe();
+  const [chosenLanguages, setChosenLanguages] = useState<SupportedLocale[] | null>(null);
+  const languages = chosenLanguages ?? [locale];
+  const allSelected = languages.length === emailLanguages.length;
   const hostedOrigin = typeof window !== "undefined"
     && !["localhost", "127.0.0.1", "::1", "[::1]"].includes(window.location.hostname);
   const [rows, setRows] = useState<DraftResident[]>([]);
@@ -482,6 +448,10 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
           : 'Local email sender is not reachable. Start it with "npm --prefix web run email:dev" (it starts the sender before Vite) and retry; recipients already sent are skipped.');
         return;
       }
+      if (languages.some(lang => !(health.emailLanguages ?? ["en"]).includes(lang))) {
+        setStatus(t("mailLanguageUnsupported"));
+        return;
+      }
       if (!health.transports.includes(transport)) {
         setStatus(`The email sender has no ${transport === "smtp" ? "SMTP" : "cashu.email"} credentials configured.`);
         return;
@@ -499,7 +469,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       setStatus(`Sending ${deliveryBundle?.count ?? issued.length} email${(deliveryBundle?.count ?? issued.length) === 1 ? "" : "s"} through ${transport === "smtp" ? "SMTP" : "cashu.email"}…`);
       const postBatch = async () => {
         if (endpoints.remote && props.signer) {
-          const body = JSON.stringify({ electionId: relayElectionId, bundleCsv });
+          const body = JSON.stringify({ electionId: relayElectionId, bundleCsv, languages });
           const authorization = await nip98Authorization(props.signer, endpoints.send, body);
           return fetch(endpoints.send, {
             method: "POST",
@@ -510,7 +480,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         return fetch(endpoints.send, {
           method: "POST",
           headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ transport, bundleCsv }),
+          body: JSON.stringify({ transport, bundleCsv, languages }),
         });
       };
       const readPayload = async (response: Response) => await response.json().catch(() => ({})) as {
@@ -625,10 +595,28 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       Loaded <strong>{deliveryBundle?.count}</strong> recipient{deliveryBundle?.count === 1 ? "" : "s"} from <code>{deliveryBundle?.fileName}</code>. Sending reuses these codes. Export before reloading.
     </div> : null}
 
+    {(rows.length > 0 || hasBundle) && <fieldset className="resident-languages" disabled={sending}>
+      <legend>{t("mailLanguages")}</legend>
+      <div>
+        {emailLanguages.map(lang => {
+          const checked = languages.includes(lang);
+          return <label key={lang}>
+            <input type="checkbox" checked={checked} disabled={checked && languages.length === 1}
+              onChange={() => setChosenLanguages(checked ? languages.filter(l => l !== lang) : [...languages, lang])} />
+            <span lang={lang}>{{ en: "English", fr: "Français", ta: "தமிழ்" }[lang]}</span>
+          </label>;
+        })}
+        <button type="button" className="simple-voter-secondary"
+          onClick={() => setChosenLanguages(allSelected ? null : [...languages, ...emailLanguages.filter(l => !languages.includes(l))])}>
+          {allSelected ? t("mailDefault") : t("mailAll")}
+        </button>
+      </div>
+      <p className="simple-voter-note">{t("mailLanguageHint")}</p>
+    </fieldset>}
     {(hasCodes || hasBundle) && <p className="simple-voter-note">{t("manualMail")}</p>}
     {deliveryBundle?.recipients.map((row, index) => <div key={`${row.mastersListNumber}-${index}`} className="resident-email-row">
       <span>{row.email}</span>
-      {voterLinkReady && <CopyEmail row={row} />}
+      {voterLinkReady && <CopyEmail languages={languages} row={row} />}
     </div>)}
 
     {rows.length ? <div className="simple-resident-table-wrap">
@@ -664,7 +652,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
             })()}>{copied ? t("actionCopied") : t("actionCopy")}</button> : null}
           </div> : <span className="simple-voter-note">{t("notGenerated")}</span>}</td>}
           {showDelivery && <td data-label={t("delivery")}>{deliveryRow ? <span title={deliveryRow.detail}>{deliveryRow.ok ? t("sent") : deliveryRow.detail.startsWith("not attempted") ? `${t("notSent")}: ${deliveryRow.detail.slice("not attempted: ".length)}` : `${t("failed")}: ${deliveryRow.detail}`}</span> : <span>{t("notSent")}</span>}
-            {entry && voterLinkReady && <CopyEmail row={deliveryRowFor(entry)} />}
+            {entry && voterLinkReady && <CopyEmail languages={languages} row={deliveryRowFor(entry)} />}
           </td>}
           {!hasCodes && <td className="resident-remove"><button type="button" className="simple-voter-secondary" aria-label={`Remove resident row ${resident.id}`} onClick={() => removeRow(resident.id)}>{t("remove")}</button></td>}
         </tr>;

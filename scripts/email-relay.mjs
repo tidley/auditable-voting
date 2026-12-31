@@ -16,7 +16,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseAdmissionBundle, runBatch, smtpConfigFromEnv } from "./otp-send-email.mjs";
+import { emailLanguages, parseAdmissionBundle, runBatch, smtpConfigFromEnv } from "./otp-send-email.mjs";
 import { createOpenBaoSmtpEnvProvider, openBaoConfigured } from "./openbao-smtp.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -341,6 +341,7 @@ export function createEmailRelayServer(options = {}) {
         sendJson(res, 200, {
           service: SERVICE_NAME,
           version: 1,
+          emailLanguages,
           transports: configuredRelayTransports(env),
           maxRecipients,
           auth: "nip98",
@@ -411,6 +412,7 @@ export function createEmailRelayServer(options = {}) {
         const result = await execute({
           transport: "smtp",
           csvText: body.bundleCsv,
+          languages: body.languages,
           ledger: join(electionDir, "send-ledger.json"),
           results: join(electionDir, `results-${batchId}.csv`),
           smtpEnv,

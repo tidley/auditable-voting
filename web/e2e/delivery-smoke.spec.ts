@@ -155,10 +155,10 @@ test("loads an exported delivery bundle on the local origin and sends it", async
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ service: "auditable-voting-email-sender", version: 1, transports: ["smtp"], maxRecipients: 1000 }),
+      body: JSON.stringify({ service: "auditable-voting-email-sender", version: 1, transports: ["smtp"], emailLanguages: ["en", "fr", "ta"], maxRecipients: 1000 }),
     });
   });
-  let submitted: { transport?: string; bundleCsv?: string } = {};
+  let submitted: { transport?: string; bundleCsv?: string; languages?: string[] } = {};
   await page.route("**/__email/send", async (route) => {
     submitted = route.request().postDataJSON();
     await route.fulfill({
@@ -185,11 +185,21 @@ test("loads an exported delivery bundle on the local origin and sends it", async
   });
   const section = page.getByRole("region", { name: "Resident email admission" });
   await expect(section.getByText(/Exported delivery bundle loaded: 1 recipient/)).toBeVisible();
+  await expect(section.getByLabel("English", { exact: true })).toBeChecked();
+  await section.getByRole("button", { name: "Select all", exact: true }).click();
+  await expect(section.getByLabel("Français", { exact: true })).toBeChecked();
+  await expect(section.getByLabel("தமிழ்", { exact: true })).toBeChecked();
+  await section.getByRole("button", { name: "Copy email · alice@example.test" }).click();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain("Request ballot");
+  expect(text).toContain("Demander un bulletin");
+  expect(text).toContain("வாக்குச்சீட்டு கோரு");
   await expect(section.getByRole("button", { name: "Generate admission codes" })).toHaveCount(0);
   await section.getByRole("button", { name: "Send emails", exact: true }).click();
   await expect(section.getByText("Email delivery: 1 sent, 0 already sent, 0 failed.")).toBeVisible();
   expect(submitted.transport).toBe("smtp");
   expect(submitted.bundleCsv).toBe(bundle);
+  expect(submitted.languages).toEqual(["en", "fr", "ta"]);
 });
 
 test("sends through a configured remote relay with NIP-98 auth", async ({ page }) => {

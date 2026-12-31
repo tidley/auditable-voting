@@ -64,6 +64,7 @@ test("health reports only configured transports and no credentials", async () =>
     service: "auditable-voting-email-sender",
     version: 1,
     transports: ["smtp", "cashu"],
+    emailLanguages: ["en", "fr", "ta"],
     maxRecipients: 1000,
   });
   const text = JSON.stringify(body);
@@ -93,7 +94,7 @@ test("accepts a validated same-origin batch and returns redacted per-recipient r
   const response = await fetch(`${base}/__email/send`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: base },
-    body: JSON.stringify({ transport: "smtp", bundleCsv: BUNDLE }),
+    body: JSON.stringify({ transport: "smtp", bundleCsv: BUNDLE, languages: ["ta", "fr"] }),
   });
   assert.equal(response.status, 200);
   const body = await response.json();
@@ -104,6 +105,7 @@ test("accepts a validated same-origin batch and returns redacted per-recipient r
     results: [{ master: "101", ok: true, detail: "sent", ref: "smtp-1" }],
   });
   assert.equal(lastDeliveryOptions.transport, "smtp");
+  assert.deepEqual(lastDeliveryOptions.languages, ["ta", "fr"]);
   assert.ok(lastDeliveryOptions.ledger.startsWith(stateDir));
   assert.ok(!JSON.stringify(body).includes("alice@example.test"));
   assert.ok(!JSON.stringify(body).includes("ABCD1234EF"));

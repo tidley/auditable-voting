@@ -3,6 +3,7 @@ import { webcrypto } from "node:crypto";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LanguageProvider } from "../i18n/LanguageContext";
 import DeliveryPanel, { batchDefaultExpiry, emailVoterUrl } from "./DeliveryPanel";
 import type { QuestionnaireDefinition } from "../questionnaireProtocol";
 import type { SignerService } from "../services/signerService";
@@ -242,6 +243,32 @@ describe("Resident email admission", () => {
     expect(submittedBody.bundleCsv).toBe(bundle);
   });
 
+  it("defaults to the organiser language, supports combinations, and resets to the default", async () => {
+    const props = makeProps();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(<LanguageProvider initialLocale="fr"><DeliveryPanel {...props} runtime={props.runtime as never} /></LanguageProvider>);
+    await importCsv([
+      "masters_list_number,email,phone,name,code,expires_at,questionnaire_title,vote_url",
+      `101,a@example.org,,Alice,1212121212,2099-01-01T00:00:00.000Z,Test,${VOTER_URL}`,
+    ].join("\n"));
+    const fr = await screen.findByLabelText("Français");
+    expect(fr).toHaveProperty("checked", true);
+    expect(fr).toHaveProperty("disabled", true);
+    expect(screen.getByLabelText("English")).toHaveProperty("checked", false);
+    await userEvent.click(screen.getByLabelText("தமிழ்"));
+    await userEvent.click(screen.getByRole("button", { name: /a@example.org/ }));
+    const message = writeText.mock.calls[0][0];
+    expect(message).toContain("Demander un bulletin");
+    expect(message).toContain("வாக்குச்சீட்டு கோரு");
+    expect(message).not.toContain("Request ballot");
+    await userEvent.click(screen.getByRole("button", { name: "Tout sélectionner" }));
+    expect(screen.getByLabelText("English")).toHaveProperty("checked", true);
+    await userEvent.click(screen.getByRole("button", { name: "Utiliser ma langue" }));
+    expect(fr).toHaveProperty("checked", true);
+    expect(screen.getByLabelText("தமிழ்")).toHaveProperty("checked", false);
+  });
+
   it("copies only the selected exported row and allows manual selection without clipboard access", async () => {
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
     const props = makeProps();
@@ -256,7 +283,7 @@ describe("Resident email admission", () => {
     expect(body.value).toContain("Jones, Bob");
     expect(body.value).toContain("Round, two");
     expect(body.value).toContain("#admission_code=0987654321");
-    expect(body.value).toContain("2099-01-02 12:35 UTC");
+    expect(body.value).toMatch(/2 January 2099.*12:35 UTC/);
     expect(body.value).not.toMatch(/Alice|12121|example\.org/);
     await userEvent.click(screen.getByRole("button", { name: "Hide" }));
     expect(screen.queryByRole("textbox", { name: /Select and copy/ })).toBeNull();
@@ -289,6 +316,7 @@ describe("Resident email admission", () => {
       if (String(input) === "/__email/send") {
         const body = JSON.parse(String(init?.body));
         expect(body.transport).toBe("smtp");
+        expect(body.languages).toEqual(["en"]);
         expect(body.bundleCsv).toContain("questionnaire_title");
         expect(body.bundleCsv).toContain("Resident vote");
         expect(body.bundleCsv).toContain("alice@example.org");
@@ -438,7 +466,7 @@ describe("Resident email admission", () => {
     let submittedAuthorization = "";
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) === "https://relay.test/health") {
-        return { ok: true, json: async () => ({ service: "auditable-voting-email-relay", version: 1, transports: ["smtp"], maxRecipients: 1000, auth: "nip98" }) };
+        return { ok: true, json: async () => ({ service: "auditable-voting-email-relay", version: 1, transports: ["smtp"], maxRecipients: 1000, emailLanguages: ["en", "fr", "ta"], auth: "nip98" }) };
       }
       if (String(input) === "https://relay.test/send") {
         submittedBody = JSON.parse(String(init?.body));
@@ -466,9 +494,11 @@ describe("Resident email admission", () => {
     fireEvent.change(screen.getByLabelText("Remote email relay URL"), { target: { value: "https://relay.test" } });
 
     expect(await screen.findByText(/Sending through/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Select all" }));
     await userEvent.click(screen.getByRole("button", { name: "Send emails" }));
     expect(await screen.findByText("Email delivery: 2 sent, 0 already sent, 0 failed.")).toBeTruthy();
     expect(submittedBody.electionId).toBe(ELECTION_ID);
+    expect(submittedBody.languages).toEqual(["en", "fr", "ta"]);
     expect(String(submittedBody.bundleCsv)).toContain("alice@example.org");
     expect(submittedAuthorization).toMatch(/^Nostr /);
     const signed = JSON.parse(Buffer.from(submittedAuthorization.slice("Nostr ".length), "base64").toString("utf8"));

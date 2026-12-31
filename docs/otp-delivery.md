@@ -212,7 +212,9 @@ time.
    remain masked until **Reveal** is selected for an individual resident.
    **Copy** attempts a clipboard copy and reports if browser clipboard access is
    unavailable.
-7. With the local companion connected, choose **SMTP mailbox** or
+7. Under **Email languages**, the organiser’s language is selected by default. Choose any combination of English, French and Tamil or **Select all**. Each person gets one message. The first selected language sets the subject. Choose languages on the device you send or copy from. The CLI accepts `--languages fr,ta` or `--languages en,fr,ta` and defaults to English. Update the local sender or relay before using translated emails. The CSV and delivery ledger are unchanged.
+
+   With the local companion connected, choose **SMTP mailbox** or
    **cashu.email** and select **Send emails**. The companion sends one message
    per resident and the **Delivery** column updates automatically. Each email
    includes a private link with the code in its fragment, title, UTC expiry and
