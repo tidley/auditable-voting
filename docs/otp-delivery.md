@@ -51,7 +51,7 @@ npm --prefix web run email:sender
 
 The companion binds only to loopback by default and prints a URL such as
 `http://127.0.0.1:4319/dashboard.html?role=coordinator`. The UI detects the
-available transport; no password or sender key is sent to the browser.
+available transports. Select one explicitly for each batch. Credentials remain on the sender.
 
 ### Strato relay for orangesync.tech
 
@@ -212,7 +212,7 @@ time.
    remain masked until **Reveal** is selected for an individual resident.
    **Copy** attempts a clipboard copy and reports if browser clipboard access is
    unavailable.
-7. Under **Email languages**, the organiser’s language is selected by default. Choose any combination of English, French and Tamil or **Select all**. Each person gets one message. The first selected language sets the subject. Choose languages on the device you send or copy from. The CLI accepts `--languages fr,ta` or `--languages en,fr,ta` and defaults to English. Update the local sender or relay before using translated emails. The CSV and delivery ledger are unchanged.
+7. Under **Email languages**, the organiser’s language is selected by default. Choose any combination of English, French and Tamil or **Select all**. Each person gets one message. The first selected language sets the subject. Choose languages on the device you send or copy from. Importing an invitation file opens the recipient list with its existing codes. Email sender starts at “-”. Choose a sender such as SMTP2GO (temporary) where available, or use Copy email for one person. The CLI accepts `--languages fr,ta` or `--languages en,fr,ta` and defaults to English. Update the local sender or relay before using translated emails. The CSV and delivery ledger are unchanged.
 
    With the local companion connected, choose **SMTP mailbox** or
    **cashu.email** and select **Send emails**. The companion sends one message

@@ -121,6 +121,53 @@ test("health is unauthenticated and exposes no credentials", async () => {
   assert.ok(!text.includes("coordinator@example.test"));
 });
 
+test("temporary SMTP2GO accepts any organiser for their own voter links and shares one quota", async t => {
+  const { npubEncode } = requireFromWeb("nostr-tools/nip19");
+  const sent = [];
+  const env = {
+    SMTP_HOST: "mail-eu.smtp2go.com", SMTP_FROM: "test@example.test",
+    RELAY_TEMPORARY_VOTER_URL: "https://example.test/vote/",
+    RELAY_MAX_RECIPIENTS_PER_DAY: "2",
+  };
+  assert.throws(() => createEmailRelayServer({ env, allowedCoordinators: new Set([coordinatorHex]) }), /separate relay/);
+  const shared = createEmailRelayServer({
+    env,
+    stateDir: mkdtempSync(join(tmpdir(), "shared-mail-")),
+    smtpTransport: {
+      verify: async () => true,
+      sendMail: async message => { sent.push(message); return { messageId: "mock@example.test" }; },
+    },
+  });
+  await new Promise(resolve => shared.server.listen(0, "127.0.0.1", resolve));
+  t.after(() => shared.server.close());
+  const origin = `http://127.0.0.1:${shared.server.address().port}`;
+  const health = await (await fetch(origin + "/health")).json();
+  assert.equal(health.smtp2go, true);
+  assert.equal(health.maxRecipients, 10);
+  const post = (secret, update = csv => csv) => {
+    const csv = BUNDLE.replace("npub1test", npubEncode(getPublicKey(secret)) + "&admission=code");
+    const body = bodyFor(ELECTION_ID, update(csv));
+    const url = origin + "/send";
+    return fetch(url, { method: "POST", body, headers: {
+      "content-type": "application/json", authorization: signedRequest(body, { secret, url }),
+    } });
+  };
+  for (const update of [
+    csv => csv.replace("https://example.test", "https://other.test"),
+    csv => csv.replace(npubEncode(coordinatorHex), npubEncode(getPublicKey(outsiderSecret))),
+    csv => csv + "&role=organiser",
+    csv => csv + "#redirect",
+  ]) assert.equal((await post(coordinatorSecret, update)).status, 403);
+  assert.equal((await post(coordinatorSecret, csv => csv.replace("alice@", "other;alice@"))).status, 400);
+  assert.equal(sent.length, 0);
+  assert.equal((await post(coordinatorSecret)).status, 200);
+  assert.equal((await post(outsiderSecret)).status, 200);
+  assert.equal((await post(generateSecretKey())).status, 429);
+  assert.equal(sent.length, 2);
+  assert.doesNotMatch(sent[0].subject + sent[0].text, /Alice Archer|Community Vote/);
+  assert.match(sent[0].text, /#admission_code=/);
+});
+
 test("cors preflight and allowed origins", async () => {
   const response = await fetch(`${base}/send`, {
     method: "OPTIONS",

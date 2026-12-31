@@ -192,6 +192,7 @@ export function createEmailSenderServer(options = {}) {
         version: 1,
         emailLanguages,
         transports: configuredTransports(env),
+        ...(/(^|\.)smtp2go\.com$/i.test(env.SMTP_HOST?.trim()) && { smtp2go: true }),
         maxRecipients: MAX_RECIPIENTS,
       }, responseOrigin);
       return;

@@ -140,7 +140,9 @@ test("connecting the local sender enables Send emails and updates Delivery", asy
   await section.getByRole("button", { name: "Use 24 hours" }).click();
   await section.getByRole("button", { name: "Generate admission codes" }).click();
   await expect(section.getByLabel("Code for resident 401", { exact: true })).toBeVisible();
-  await expect(section.getByLabel("Email sender", { exact: true })).toHaveValue("smtp");
+  await expect(section.getByLabel("Email sender", { exact: true })).toHaveValue("");
+  await expect(section.getByRole("button", { name: "Send emails", exact: true })).toBeDisabled();
+  await section.getByLabel("Email sender", { exact: true }).selectOption("smtp");
   await section.getByRole("button", { name: "Send emails", exact: true }).click();
   await expect(section.getByText("Email delivery: 3 sent, 0 already sent, 0 failed.")).toBeVisible();
   await expect(section.getByRole("table", { name: "Residents" })).toContainText("Sent");
@@ -184,7 +186,7 @@ test("loads an exported delivery bundle on the local origin and sends it", async
     buffer: Buffer.from(bundle, "utf8"),
   });
   const section = page.getByRole("region", { name: "Resident email admission" });
-  await expect(section.getByText(/Exported delivery bundle loaded: 1 recipient/)).toBeVisible();
+  await expect(section.getByText("1 recipient", { exact: true })).toBeVisible();
   await expect(section.getByLabel("English", { exact: true })).toBeChecked();
   await section.getByRole("button", { name: "Select all", exact: true }).click();
   await expect(section.getByLabel("Français", { exact: true })).toBeChecked();
@@ -195,6 +197,9 @@ test("loads an exported delivery bundle on the local origin and sends it", async
   expect(text).toContain("Demander un bulletin");
   expect(text).toContain("வாக்குச்சீட்டு கோரு");
   await expect(section.getByRole("button", { name: "Generate admission codes" })).toHaveCount(0);
+  await expect(section.getByLabel("Email sender", { exact: true })).toHaveValue("");
+  await expect(section.getByRole("button", { name: "Send emails", exact: true })).toBeDisabled();
+  await section.getByLabel("Email sender", { exact: true }).selectOption("smtp");
   await section.getByRole("button", { name: "Send emails", exact: true }).click();
   await expect(section.getByText("Email delivery: 1 sent, 0 already sent, 0 failed.")).toBeVisible();
   expect(submitted.transport).toBe("smtp");
@@ -251,7 +256,9 @@ test("sends through a configured remote relay with NIP-98 auth", async ({ page }
   await section.getByText("Remote email relay (optional)", { exact: true }).click();
   await section.getByLabel("Remote email relay URL", { exact: true }).fill("https://relay.test");
   await expect(section.getByLabel("Code for resident 401", { exact: true })).toBeVisible();
-  await expect(section.getByLabel("Email sender", { exact: true })).toHaveValue("smtp");
+  await expect(section.getByLabel("Email sender", { exact: true })).toHaveValue("");
+  await expect(section.getByRole("button", { name: "Send emails", exact: true })).toBeDisabled();
+  await section.getByLabel("Email sender", { exact: true }).selectOption("smtp");
   await section.getByRole("button", { name: "Send emails", exact: true }).click();
   await expect(section.getByText("Email delivery: 3 sent, 0 already sent, 0 failed.")).toBeVisible();
   expect(submitted.body?.electionId).toBe("resident-email-harness");

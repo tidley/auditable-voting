@@ -44,6 +44,14 @@ async function generateAdmissions() {
   await screen.findByLabelText("Code for resident 101");
 }
 
+async function chooseSender(value = "smtp") {
+  const select = await screen.findByLabelText("Email sender");
+  expect(select).toHaveProperty("value", "");
+  expect(screen.getByRole("button", { name: "Send emails" })).toHaveProperty("disabled", true);
+  await waitFor(() => expect(select.querySelector(`option[value="${value}"]`)).toBeTruthy());
+  await userEvent.selectOptions(select, value);
+}
+
 function latestCsv() {
   return (createObjectURL.mock.calls.at(-1)?.[0] as Blob).text();
 }
@@ -58,6 +66,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   window.localStorage.clear();
 });
@@ -234,13 +243,20 @@ describe("Resident email admission", () => {
     const props = makeProps();
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(bundle, "exported-bundle.csv");
-    expect(await screen.findByText(/Exported delivery bundle loaded: 1 recipient/)).toBeTruthy();
+    expect(await screen.findByText("1 recipient")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add row" })).toBeNull();
+    expect(screen.getByText("File and voter link").closest("details")?.open).toBe(false);
+    expect(screen.getByRole("button", { name: "Change file" })).toBeTruthy();
     expect(props.runtime.addPaperBallotAdmissions).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Generate admission codes" })).toBeNull();
+    await chooseSender();
     await userEvent.click(await screen.findByRole("button", { name: "Send emails" }));
     expect(await screen.findByText("Email delivery: 1 sent, 0 already sent, 0 failed.")).toBeTruthy();
     expect(submittedBody.transport).toBe("smtp");
     expect(submittedBody.bundleCsv).toBe(bundle);
+    await importCsv(bundle, "next.csv");
+    await waitFor(() => expect(screen.getByLabelText("Email sender")).toHaveProperty("value", ""));
+    expect(screen.queryByText("Sent")).toBeNull();
   });
 
   it("defaults to the organiser language, supports combinations, and resets to the default", async () => {
@@ -341,7 +357,7 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(VALID_CSV);
     await generateAdmissions();
-    expect(await screen.findByLabelText("Email sender")).toBeTruthy();
+    await chooseSender();
     await userEvent.click(screen.getByRole("button", { name: "Send emails" }));
     expect(await screen.findByText("Email delivery: 2 sent, 0 already sent, 0 failed.")).toBeTruthy();
     const table = screen.getByRole("table", { name: "Residents" });
@@ -355,7 +371,7 @@ describe("Resident email admission", () => {
     await importCsv(VALID_CSV);
     await generateAdmissions();
     expect(await screen.findByText(/Sender offline/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Send emails" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send emails" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Export codes" })).toBeTruthy();
   });
 
@@ -386,7 +402,7 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv([CSV_HEADER, "101,alice@example.org,,Alice Smith", "102,bob@example.org,,Bob Jones", "103,carol@example.org,,Carol Cruz"].join("\n"));
     await generateAdmissions();
-    expect(await screen.findByLabelText("Email sender")).toHaveProperty("value", "cashu");
+    await chooseSender("cashu");
     await userEvent.click(screen.getByRole("button", { name: "Send emails" }));
     expect(await screen.findByText("Email delivery: 1 sent, 0 already sent, 1 failed, 1 not attempted. 100 sats; daily cap 100/100 used, 0 remaining.")).toBeTruthy();
     expect(screen.getByText("Not sent: cashu daily send limit reached")).toBeTruthy();
@@ -421,7 +437,7 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(VALID_CSV);
     await generateAdmissions();
-    expect(await screen.findByLabelText("Email sender")).toBeTruthy();
+    await chooseSender();
     await userEvent.click(screen.getByRole("button", { name: "Send emails" }));
     expect(await screen.findByText("Email delivery: 0 sent, 2 already sent, 0 failed.")).toBeTruthy();
     expect(sendCalls).toBe(2);
@@ -447,12 +463,14 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(VALID_CSV);
     await generateAdmissions();
+    await chooseSender();
     await userEvent.click(await screen.findByRole("button", { name: "Send emails" }));
     expect(await screen.findByText(/Email sending failed: The ledger belongs to different admission details/)).toBeTruthy();
     expect(sendCalls).toBe(1);
   });
 
-  it("sends through a configured remote relay with NIP-98 authorization", async () => {
+  it.each(["custom", "temporary"])("sends only through the selected %s relay with NIP-98 authorization", async mode => {
+    if (mode === "temporary") vi.stubEnv("VITE_TEMPORARY_EMAIL_RELAY_URL", "https://relay.test");
     const signer = {
       getPublicKey: vi.fn(async () => "b".repeat(64)),
       signEvent: vi.fn(async (event: Record<string, unknown>) => ({
@@ -466,7 +484,7 @@ describe("Resident email admission", () => {
     let submittedAuthorization = "";
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) === "https://relay.test/health") {
-        return { ok: true, json: async () => ({ service: "auditable-voting-email-relay", version: 1, transports: ["smtp"], maxRecipients: 1000, emailLanguages: ["en", "fr", "ta"], auth: "nip98" }) };
+        return { ok: true, json: async () => ({ service: "auditable-voting-email-relay", version: 1, smtp2go: mode === "temporary", transports: ["smtp"], maxRecipients: 1000, emailLanguages: ["en", "fr", "ta"], auth: "nip98" }) };
       }
       if (String(input) === "https://relay.test/send") {
         submittedBody = JSON.parse(String(init?.body));
@@ -491,7 +509,14 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} signer={signer} />);
     await importCsv(VALID_CSV);
     await generateAdmissions();
-    fireEvent.change(screen.getByLabelText("Remote email relay URL"), { target: { value: "https://relay.test" } });
+    if (mode === "temporary") {
+      expect(screen.getByRole("option", { name: "SMTP2GO (temporary)" })).toBeTruthy();
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("relay.test"))).toBe(false);
+      await chooseSender("temporary");
+    } else {
+      fireEvent.change(screen.getByLabelText("Remote email relay URL"), { target: { value: "https://relay.test" } });
+      await chooseSender();
+    }
 
     expect(await screen.findByText(/Sending through/)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Select all" }));
@@ -529,6 +554,7 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(VALID_CSV);
     await generateAdmissions();
+    await chooseSender();
     expect(await screen.findByText(/Guardian heartbeat is stale/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Send emails" })).toHaveProperty("disabled", true);
   });
@@ -574,6 +600,7 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(VALID_CSV);
     await generateAdmissions();
+    await chooseSender();
     const send = await screen.findByRole("button", { name: "Send emails" });
     expect(send).toHaveProperty("disabled", true);
     await userEvent.click(screen.getByLabelText("This is a same-machine test"));
@@ -597,7 +624,7 @@ describe("Resident email admission", () => {
     render(<DeliveryPanel {...props} runtime={props.runtime as never} />);
     await importCsv(VALID_CSV);
     await generateAdmissions();
-    expect(await screen.findByLabelText("Email sender")).toBeTruthy();
+    await chooseSender();
     await userEvent.click(screen.getByRole("button", { name: "Send emails" }));
     expect(await screen.findByText(/Local email sender is not reachable/)).toBeTruthy();
     expect(fetchMock.mock.calls.filter(([input]) => String(input) === "/__email/send")).toHaveLength(0);

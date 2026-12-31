@@ -1,3 +1,4 @@
+import { AlertCircle, CheckCircle2, Copy, Download, Info, Mail, Send, Upload, Users } from "lucide-react";
 import type { SupportedLocale } from "../i18n/types";
 import { buildAdmissionEmail, emailLanguages } from "./admissionLink.mjs";
 import { useLocaleSafe, useTSafe } from "../i18n/LanguageContext";
@@ -26,7 +27,7 @@ import {
 import UiDateTimeField from "../ui/UiDateTimeField";
 import { resolveLocalised } from "../i18n/resolveLocale";
 import type { SignerService } from "../services/signerService";
-import { emailSenderEndpoints, extractBundleElectionId, extractBundleVoteUrl, nip98Authorization } from "./relayAuth";
+import { emailSenderEndpoints, extractBundleElectionId, nip98Authorization } from "./relayAuth";
 import { deriveIssuerReadiness, isLoopbackVoterUrl, type IssuerStatus } from "./issuerStatus";
 
 interface IssuedEmailAdmission {
@@ -55,7 +56,10 @@ interface DeliveryPanelProps {
 
 type SenderTransport = "smtp" | "cashu";
 
+type SenderChoice = SenderTransport | "temporary" | "";
+
 interface SenderHealth {
+  smtp2go?: boolean;
   emailLanguages?: SupportedLocale[];
   service: string;
   transports: SenderTransport[];
@@ -93,7 +97,28 @@ async function probeSenderHealth(endpoints: ReturnType<typeof emailSenderEndpoin
     throw new Error("Email sender unavailable.");
   }
   const transports = health.transports.filter((value): value is SenderTransport => value === "smtp" || value === "cashu");
-  return { service: health.service, transports, maxRecipients: health.maxRecipients, emailLanguages: health.emailLanguages };
+  return { service: health.service, smtp2go: health.smtp2go === true, transports, maxRecipients: health.maxRecipients, emailLanguages: health.emailLanguages };
+}
+
+function useSender(url: string | null) {
+  const [result, setResult] = useState<{ url: string; health: SenderHealth | null }>();
+  useEffect(() => {
+    if (url === null) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+    let active = true;
+    setResult(undefined);
+    void probeSenderHealth(emailSenderEndpoints(url), controller.signal)
+      .then(health => { if (active) setResult({ url, health }); })
+      .catch(() => { if (active) setResult({ url, health: null }); })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [url]);
+  return result && result.url === url ? result.health : undefined;
 }
 
 export { batchDefaultExpiry } from '../paperBallotAdmission';
@@ -152,7 +177,7 @@ function CopyEmail({ row, languages }: { row: EmailDeliveryBundleRow; languages:
   return <div className="resident-copy">
     <button className="simple-voter-secondary" type="button" onClick={() => void copyEmail()}
       aria-label={`${t("copyEmail")} · ${row.email}`}>
-      {isCopied(key) ? t("actionCopied") : t("copyEmail")}
+      <Copy size={15} aria-hidden="true" />{isCopied(key) ? t("actionCopied") : t("copyEmail")}
     </button>
     {manual && <div>
       <label>{t("mailFallback")}
@@ -180,10 +205,14 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   const [expiresAt, setExpiresAt] = useState(() => batchDefaultExpiry());
   const [status, setStatus] = useState("");
   const [delivery, setDelivery] = useState<Record<string, DeliveryResultRow>>({});
-  const [senderHealth, setSenderHealth] = useState<SenderHealth | null>(null);
-  const [senderCheck, setSenderCheck] = useState<"checking" | "available" | "unavailable">("checking");
-  const [transport, setTransport] = useState<SenderTransport>("smtp");
+  const [sender, setSender] = useState<SenderChoice>("");
+  const temporaryUrl = import.meta.env.VITE_TEMPORARY_EMAIL_RELAY_URL?.trim();
+  const transport: SenderTransport = sender === "cashu" ? "cashu" : "smtp";
   const [relayUrl, setRelayUrl] = useState(readStoredRelayUrl);
+  const configured = useSender(relayUrl);
+  const temporary = useSender(sender === "temporary" && temporaryUrl ? temporaryUrl : null);
+  const senderHealth = sender === "temporary" ? temporary : configured;
+  const relayEndpoints = emailSenderEndpoints(sender === "temporary" ? temporaryUrl || "" : relayUrl);
   const [sending, setSending] = useState(false);
   const generating = useRef(false);
   const importRef = useRef<HTMLInputElement>(null);
@@ -197,27 +226,6 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
     } catch {
       // Storage may be unavailable; the field still works for this session.
     }
-  }, [relayUrl]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const endpoints = emailSenderEndpoints(relayUrl);
-    let active = true;
-    setSenderCheck("checking");
-    void probeSenderHealth(endpoints, controller.signal)
-      .then((health) => {
-        if (!active) return;
-        setSenderHealth(health);
-        setTransport((current) => health.transports.includes(current) ? current : health.transports[0] ?? "smtp");
-        setSenderCheck("available");
-      })
-      .catch(() => {
-        if (active) setSenderCheck("unavailable");
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
   }, [relayUrl]);
 
   function newRowId() {
@@ -260,13 +268,15 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
           if (count < 1) {
             setStatus("The exported bundle contains no recipients.");
           } else {
-            setDeliveryBundle({ csv: text, recipients, count, fileName: file.name, electionId: extractBundleElectionId(text), voteUrl: extractBundleVoteUrl(text) });
+            setDeliveryBundle({ csv: text, recipients, count, fileName: file.name, electionId: extractBundleElectionId(text), voteUrl: recipients[0].voteUrl });
             setRows([]);
             setIssued([]);
             setRevealed(new Set());
             setCsvErrors([]);
             setDelivery({});
-            setStatus(`Exported delivery bundle loaded: ${count} recipient${count === 1 ? "" : "s"}. These codes are already registered; sending will not create new codes.`);
+            setSameMachineTest(false);
+            setSender("");
+            setStatus("");
           }
         }
       } else if (header[0] === "masterslistnumber" && header.includes("ok") && header.includes("detail")) {
@@ -287,6 +297,9 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
             setStatus("");
           } else {
             setDeliveryBundle(null);
+            setSender("");
+            setSameMachineTest(false);
+            setDelivery({});
             setRows(result.residents.map((resident) => draftFromResident(resident, newRowId())));
             setRevealed(new Set());
             setCsvErrors([]);
@@ -414,7 +427,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   }
 
   async function sendEmails() {
-    if (sending) return;
+    if (!sender || sending) return;
     if (issuerReadiness.level === "red") {
       setStatus(`${t("issuerBlocked")} ${issuerReadiness.title}. ${issuerReadiness.detail}`);
       return;
@@ -423,12 +436,13 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       setStatus("Cannot send to residents: the voter link is a loopback address. Enable the same-machine test option or use a public voter URL.");
       return;
     }
+    if (!canSend) return;
     const bundleCsv = buildIssuedBundle();
     if (!bundleCsv) {
       setStatus("Publish and open the questionnaire before sending email.");
       return;
     }
-    const endpoints = emailSenderEndpoints(relayUrl);
+    const endpoints = relayEndpoints;
     setSending(true);
     setStatus(endpoints.remote ? t("checkRemote") : "Checking the local email sender…");
     try {
@@ -439,10 +453,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       let health: SenderHealth;
       try {
         health = await probeSenderHealth(endpoints, timeoutSignal(HEALTH_TIMEOUT_MS));
-        setSenderHealth(health);
-        setSenderCheck("available");
       } catch {
-        setSenderCheck("unavailable");
         setStatus(endpoints.remote
           ? "The remote email relay is not reachable. Check the URL, CORS and relay status."
           : 'Local email sender is not reachable. Start it with "npm --prefix web run email:dev" (it starts the sender before Vite) and retry; recipients already sent are skipped.');
@@ -450,6 +461,10 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       }
       if (languages.some(lang => !(health.emailLanguages ?? ["en"]).includes(lang))) {
         setStatus(t("mailLanguageUnsupported"));
+        return;
+      }
+      if (health.smtp2go !== senderHealth?.smtp2go || health.maxRecipients < (deliveryBundle?.count ?? issued.length)) {
+        setStatus(t("senderChanged"));
         return;
       }
       if (!health.transports.includes(transport)) {
@@ -472,7 +487,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
           const body = JSON.stringify({ electionId: relayElectionId, bundleCsv, languages });
           const authorization = await nip98Authorization(props.signer, endpoints.send, body);
           return fetch(endpoints.send, {
-            method: "POST",
+            method: "POST", redirect: "error",
             headers: { "content-type": "application/json", accept: "application/json", authorization },
             body,
           });
@@ -534,7 +549,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   }
 
   function exportCsv() {
-    const safeElectionId = props.electionId.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 100);
+    const safeElectionId = (deliveryBundle?.electionId || props.electionId).replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 100);
     if (deliveryBundle) {
       download(deliveryBundle.csv, `resident-admission-emails-${safeElectionId}.csv`);
       setStatus("Delivery bundle exported again. It contains contact details and plaintext codes; keep it private.");
@@ -569,33 +584,25 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   const hasCodes = issued.length > 0;
   const showDelivery = hasCodes || Object.keys(delivery).length > 0;
   const hasRows = rows.some((row) => [row.mastersListNumber, row.name, row.email, row.phone].some((value) => value.trim()));
-  const relayEndpoints = emailSenderEndpoints(relayUrl);
-  const effectiveVoterUrl = deliveryBundle?.voteUrl || props.voterUrl;
+  const effectiveVoterUrl = deliveryBundle?.voteUrl ?? props.voterUrl;
   const voterLinkLoopback = isLoopbackVoterUrl(effectiveVoterUrl);
-  const voterLinkReady = !voterLinkLoopback || sameMachineTest;
+  const voterLinkReady = Boolean(effectiveVoterUrl) && (!voterLinkLoopback || sameMachineTest);
   const issuerReadiness = deriveIssuerReadiness(props.issuerStatus, Date.now(), locale);
+  const senderReady = Boolean(senderHealth?.transports.includes(transport))
+    && (sender !== "temporary" || senderHealth?.smtp2go === true);
+  const overLimit = senderHealth && (deliveryBundle?.count ?? issued.length) > senderHealth.maxRecipients;
+  const languageSupported = languages.every(lang => (senderHealth?.emailLanguages ?? ["en"]).includes(lang));
   const canSend = issuerReadiness.level !== "red"
     && voterLinkReady
-    && senderCheck === "available"
+    && Boolean(sender) && senderReady && languageSupported && !overLimit
     && !sending
     && !(relayEndpoints.remote && !props.signer);
 
-  return <section className="simple-voter-section simple-delivery-panel" aria-label={t("residentEmail")}>
-    <h4 className="delivery-step"><span className="simple-organiser-step-number">1</span>{t("addResidents")}</h4>
-    {!rows.length && !hasBundle && <p className="simple-voter-note">{t("noResidents")}</p>}
-
-    <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label="Resident table actions">
-      <button type="button" className="simple-voter-secondary" onClick={() => importRef.current?.click()}>{t("importList")}</button>
-      <button type="button" className="simple-voter-secondary" disabled={Boolean(issued.length) || hasBundle} onClick={addRow}>{t("addRow")}</button>
-      {hasRows && !issued.length && <button type="button" className="simple-voter-secondary" onClick={exportCsv}>{t("exportList")}</button>}
-      <input ref={importRef} type="file" accept=".csv,text/csv" hidden aria-label="Import resident, delivery results, or exported delivery bundle CSV" onChange={(event) => void handleImport(event)} />
-    </div>
-
-    {hasBundle ? <div className="simple-voter-note" role="status" aria-label="Loaded delivery bundle">
-      Loaded <strong>{deliveryBundle?.count}</strong> recipient{deliveryBundle?.count === 1 ? "" : "s"} from <code>{deliveryBundle?.fileName}</code>. Sending reuses these codes. Export before reloading.
-    </div> : null}
-
-    {(rows.length > 0 || hasBundle) && <fieldset className="resident-languages" disabled={sending}>
+  const expiryFormat = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
+    dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
+  });
+  const feedback = status && <p className="simple-voter-note invitation-feedback" role="status">{status}</p>;
+  const languagePicker = <fieldset className="resident-languages" disabled={sending}>
       <legend>{t("mailLanguages")}</legend>
       <div>
         {emailLanguages.map(lang => {
@@ -612,12 +619,22 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         </button>
       </div>
       <p className="simple-voter-note">{t("mailLanguageHint")}</p>
-    </fieldset>}
-    {(hasCodes || hasBundle) && <p className="simple-voter-note">{t("manualMail")}</p>}
-    {deliveryBundle?.recipients.map((row, index) => <div key={`${row.mastersListNumber}-${index}`} className="resident-email-row">
-      <span>{row.email}</span>
-      {voterLinkReady && <CopyEmail languages={languages} row={row} />}
-    </div>)}
+    </fieldset>;
+
+  return <section className="simple-voter-section simple-delivery-panel" aria-label={t("residentEmail")}>
+    <input ref={importRef} type="file" accept=".csv,text/csv" hidden disabled={sending}
+      aria-label="Import resident, delivery results, or exported delivery bundle CSV" onChange={event => void handleImport(event)} />
+    {!hasBundle && <>
+      <h4 className="delivery-step"><span className="simple-organiser-step-number">1</span>{t("addResidents")}</h4>
+      {!rows.length && <p className="simple-voter-note">{t("noResidents")}</p>}
+      <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label="Resident table actions">
+        <button type="button" className="simple-voter-secondary" disabled={sending} onClick={() => importRef.current?.click()}>{t("importList")}</button>
+        <button type="button" className="simple-voter-secondary" disabled={hasCodes} onClick={addRow}>{t("addRow")}</button>
+        {hasRows && !hasCodes && <button type="button" className="simple-voter-secondary" onClick={exportCsv}>{t("exportList")}</button>}
+      </div>
+      {rows.length > 0 && languagePicker}
+      {hasCodes && <p className="simple-voter-note">{t("manualMail")}</p>}
+    </>}
 
     {rows.length ? <div className="simple-resident-table-wrap">
       <table className="simple-resident-table" aria-label={t("residentRoster")}>
@@ -674,84 +691,127 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
       </div>
     </> : null}
 
-    {issued.length || hasBundle ? <>
-      <h4 className="delivery-step"><span className="simple-organiser-step-number">3</span>{t("deliverCodes")}</h4>
-      <p className="simple-voter-note">{t("privateExport")}</p>
-      <div className="simple-voter-action-row">
-        <button type="button" className="simple-voter-secondary" onClick={exportCsv}>{t("exportCodes")}</button>
-      </div>
-      <details className="simple-organiser-disclosure">
-        <summary>{t("remoteRelay")}</summary>
-      <label className="simple-voter-field">
-        <span>{t("relayUrl")}</span>
-        <input
-          className="simple-voter-input"
-          aria-label="Remote email relay URL"
-          value={relayUrl}
-          onChange={(event) => setRelayUrl(event.target.value)}
-          placeholder="https://mail.example.org"
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </label>
-      <p className="simple-voter-note">{t("trustedRelay")}</p>
-      </details>
-    </> : null}
-
-    {issued.length || hasBundle ? <div className="simple-voter-note" role='status' aria-label='Delivery readiness'>
-      <p>
-        <strong>{t("voterLinkLabel")}</strong>{" "}
-        {voterLinkLoopback
-          ? <>{t("loopbackOnly")} <label><input type="checkbox" checked={sameMachineTest} onChange={(event) => setSameMachineTest(event.target.checked)} /> {t("sameMachine")}</label></>
-          : effectiveVoterUrl ? `${t("publicLink")} ${effectiveVoterUrl}` : t("missingLink")}
-      </p>
-      <p><strong>{t("issuerLabel")}</strong> {hasBundle && issuerReadiness.level !== "red" ? t("originalIssuer") : <>{issuerReadiness.title}. {issuerReadiness.detail}</>}</p>
-      {issuerReadiness.level === "red" && props.onSwitchToBrowserOnly ? (
-        <p>
-          <button
-            type="button"
-            className="simple-voter-secondary"
-            onClick={props.onSwitchToBrowserOnly}
-          >
-            {t("switchBrowser")}
+    {hasCodes || deliveryBundle ? <div className="invitation-layout">
+      {deliveryBundle ? <section className="invitation-review" aria-label={t("reviewInvitations")}>
+        <div className="invitation-title">
+          <div role="status">
+            <span className="invitation-kicker"><Users size={17} aria-hidden="true" />
+              {t(deliveryBundle.count === 1 ? "oneRecipient" : "manyRecipients").replace("{n}", String(deliveryBundle.count))}
+            </span>
+            <h4>{deliveryBundle.recipients[0].questionnaireTitle || deliveryBundle.electionId}</h4>
+          </div>
+          <button type="button" className="simple-voter-secondary" disabled={sending} onClick={() => importRef.current?.click()}>
+            <Upload size={16} aria-hidden="true" />{t("changeFile")}
           </button>
-        </p>
-      ) : null}
-      <p><strong>{t("emailTransport")}</strong> {senderCheck === "available" ? t("readyToSend") : senderCheck === "checking" ? t("checking") : t("notConnected")}</p>
-    </div> : null}
-
-    {issued.length || hasBundle ? <div className="simple-voter-action-row simple-voter-action-row-inline" aria-label="Local email sender">
-      {senderCheck === "checking" ? <p className="simple-voter-note">{relayEndpoints.remote ? t("checkRemote") : t("checkLocal")}</p> : null}
-      {senderCheck === "unavailable" ? <p className="simple-voter-note">
-        {relayEndpoints.remote
-          ? <>{t("relay")} <code>{relayEndpoints.base}</code> {t("relayDown")}</>
-          : hostedOrigin
-            ? <>{t("senderExport")}{" "}
-              <a href="http://127.0.0.1:4319/dashboard.html?role=coordinator" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{t("openLocalSender")}</a>
-            </>
-            : <>{t("senderOffline")} <code>npm --prefix web run email:dev</code> {t("senderLocal")}</>}
-      </p> : null}
-      {senderCheck === "available" && relayEndpoints.remote ? <p className="simple-voter-note">{t("sendingThrough")} <code>{relayEndpoints.base}</code>. {t("relaySees")}</p> : null}
-      {senderCheck === "available" && senderHealth?.transports.length ? <>
-        <label htmlFor="email-sender-transport">{t("emailSender")}</label>
-        <select
-          id="email-sender-transport"
-          className="simple-voter-input simple-delivery-transport"
-          aria-label="Email sender"
-          value={transport}
-          disabled={sending || relayEndpoints.remote}
-          onChange={(event) => setTransport(event.target.value as SenderTransport)}
-        >
-          {senderHealth.transports.includes("smtp") ? <option value="smtp">{t("smtp")}</option> : null}
-          {!relayEndpoints.remote && senderHealth.transports.includes("cashu") ? <option value="cashu">cashu.email</option> : null}
-        </select>
-        <button type="button" className="simple-voter-secondary" disabled={!canSend} onClick={() => void sendEmails()}>
-          {sending ? t("sendingMail") : t("sendMail")}
+        </div>
+        <p className="simple-voter-note">{t("reuseAdmissions")}</p>
+        <ul className="invitation-recipients">
+          {deliveryBundle.recipients.map((row, index) => {
+            const result = delivery[row.mastersListNumber];
+            const expiry = Date.parse(row.expiresAt);
+            return <li key={`${row.mastersListNumber}-${index}`} className="resident-email-row">
+              <div className="invitation-person">
+                {row.name && <strong>{row.name}</strong>}
+                <span>{row.email}</span>
+                {Number.isFinite(expiry) && <time dateTime={row.expiresAt}>
+                  {t("mailExpires").replace("{time}", expiryFormat.format(expiry))}
+                </time>}
+                {result && <strong className={result.ok ? "invitation-ok" : "invitation-problem"}>
+                  {result.ok ? t("sent") : `${t("failed")} · ${result.detail}`}
+                </strong>}
+              </div>
+              {voterLinkReady && <CopyEmail languages={languages} row={row} />}
+            </li>;
+          })}
+        </ul>
+        {voterLinkReady && <p className="simple-voter-note">{t("manualMail")}</p>}
+        <details className="simple-organiser-disclosure invitation-details">
+          <summary>{t("invitationDetails")}</summary>
+          <p>{deliveryBundle.fileName}</p>
+          <p><strong>{t("voterLinkLabel")}</strong> {effectiveVoterUrl || t("missingLink")}</p>
+          <button type="button" className="simple-voter-secondary" onClick={exportCsv} disabled={sending}>
+            <Download size={16} aria-hidden="true" />{t("exportCodes")}
+          </button>
+          <p className="simple-voter-note">{t("privateBundle")}</p>
+        </details>
+      </section> : <div className="invitation-review">
+        <h4 className="delivery-step"><span className="simple-organiser-step-number">3</span>{t("deliverCodes")}</h4>
+        <p className="simple-voter-note">{t("privateExport")}</p>
+        <button type="button" className="simple-voter-secondary" onClick={exportCsv} disabled={sending}>
+          <Download size={16} aria-hidden="true" />{t("exportCodes")}
         </button>
-      </> : null}
-      {senderCheck === "available" && !senderHealth?.transports.length ? <p className="simple-voter-note">{t("senderCredentials")}</p> : null}
-    </div> : null}
+        <details className="simple-organiser-disclosure invitation-details">
+          <summary>{t("reviewLink")}</summary>
+          <p>{effectiveVoterUrl || t("missingLink")}</p>
+        </details>
+      </div>}
 
-    {status ? <p className="simple-voter-note" role="status">{status}</p> : null}
+      <div className="invitation-send">
+        {deliveryBundle && languagePicker}
+        <label className="simple-voter-field" htmlFor="email-sender-transport">
+          <span>{t("emailSender")}</span>
+          <select id="email-sender-transport" aria-label={t("emailSender")} className="simple-voter-input simple-delivery-transport"
+            value={sender} disabled={sending}
+            onChange={event => setSender(event.target.value as SenderChoice)}>
+            <option value="">-</option>
+            {temporaryUrl && <option value="temporary">{t("tempSmtp")}</option>}
+            {configured?.transports.includes("smtp") && <option value="smtp">
+              {configured.smtp2go && !temporaryUrl ? t("tempSmtp") : t("smtp")}
+            </option>}
+            {!relayUrl.trim() && configured?.transports.includes("cashu") && <option value="cashu">cashu.email</option>}
+          </select>
+        </label>
+        <div className="invitation-readiness" role="status" aria-label="Delivery readiness">
+          <div className="invitation-check">
+            {sender && senderReady ? <CheckCircle2 size={17} className="invitation-ok" aria-hidden="true" /> : <Mail size={17} aria-hidden="true" />}
+            <span>{!sender ? t("chooseSender") : senderHealth === undefined ? t("checking") : senderReady ? t("readyToSend") : t("notConnected")}</span>
+          </div>
+          <div className="invitation-check">
+            {issuerReadiness.level === "red" ? <AlertCircle className="invitation-problem" size={17} aria-hidden="true" /> : <Info size={17} aria-hidden="true" />}
+            <span>{hasBundle && issuerReadiness.level !== "red" ? t("originalIssuer") : <><strong>{t("issuerLabel")}</strong> {issuerReadiness.title}. {issuerReadiness.detail}</>}</span>
+          </div>
+          {issuerReadiness.level === "red" && props.onSwitchToBrowserOnly && (
+            <button type="button" className="simple-voter-secondary" onClick={props.onSwitchToBrowserOnly}>{t("switchBrowser")}</button>
+          )}
+          {!effectiveVoterUrl && <strong className="invitation-problem">{t("missingLink")}</strong>}
+          {voterLinkLoopback && <label>
+            <input type="checkbox" aria-label={t("sameMachine")} checked={sameMachineTest} disabled={sending} onChange={event => setSameMachineTest(event.target.checked)} />
+            {" "}{t("loopbackOnly")} {t("sameMachine")}
+          </label>}
+          {sender && relayEndpoints.remote && !props.signer && <p>{t("mailSignerRequired")}</p>}
+          {sender && senderHealth && overLimit && <p className="invitation-problem">{t("batchLimit").replace("{n}", String(senderHealth.maxRecipients))}</p>}
+          {sender && senderReady && !languageSupported && <p>{t("mailLanguageUnsupported")}</p>}
+        </div>
+
+        {senderHealth === null && (sender || !temporaryUrl || relayEndpoints.remote) && <p className="simple-voter-note">
+          {relayEndpoints.remote
+            ? <>{t("relay")} <code>{relayEndpoints.base}</code> {t("relayDown")}</>
+            : hostedOrigin
+              ? <>{hasBundle ? t("mailLocalImport") : t("senderExport")}{" "}
+                <a href="http://127.0.0.1:4319/dashboard.html?role=coordinator" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{t("openLocalSender")}</a>
+              </>
+              : <>{t("senderOffline")} <code>npm --prefix web run email:dev</code> {t("senderLocal")}</>}
+        </p>}
+        {sender && senderHealth?.smtp2go && relayEndpoints.remote && <p className="simple-voter-note">{t("sharedSenderHint")}</p>}
+        {sender && senderHealth && relayEndpoints.remote && <p className="simple-voter-note">{t("sendingThrough")} <code>{relayEndpoints.base}</code>. {t("relaySees")}</p>}
+        <div className="invitation-actions">
+          <button type="button" className="simple-voter-primary" disabled={!canSend} onClick={() => void sendEmails()}>
+            <Send size={17} aria-hidden="true" />{sending ? t("sendingMail") : t("sendMail")}
+          </button>
+        </div>
+        {senderHealth && (!senderHealth.transports.length || (sender && !senderReady)) && <p className="simple-voter-note">{t("senderCredentials")}</p>}
+        {feedback}
+        <details className="simple-organiser-disclosure invitation-details">
+          <summary>{t("remoteRelay")}</summary>
+          <label className="simple-voter-field">
+            <span>{t("relayUrl")}</span>
+            <input className="simple-voter-input" aria-label={locale === "en" ? "Remote email relay URL" : t("relayUrl")} value={relayUrl} disabled={sending}
+              onChange={event => { setSender(""); setRelayUrl(event.target.value); }} placeholder="https://mail.example.org"
+              autoComplete="off" spellCheck={false} />
+          </label>
+          <p className="simple-voter-note">{t("trustedRelay")}</p>
+        </details>
+      </div>
+    </div> : feedback}
   </section>;
 }
