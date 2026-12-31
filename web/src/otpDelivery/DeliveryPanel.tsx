@@ -588,6 +588,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
   const voterLinkLoopback = isLoopbackVoterUrl(effectiveVoterUrl);
   const voterLinkReady = Boolean(effectiveVoterUrl) && (!voterLinkLoopback || sameMachineTest);
   const issuerReadiness = deriveIssuerReadiness(props.issuerStatus, Date.now(), locale);
+  const hasSenderOptions = Boolean(temporaryUrl || configured?.transports.length);
   const senderReady = Boolean(senderHealth?.transports.includes(transport))
     && (sender !== "temporary" || senderHealth?.smtp2go === true);
   const overLimit = senderHealth && (deliveryBundle?.count ?? issued.length) > senderHealth.maxRecipients;
@@ -751,7 +752,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         <label className="simple-voter-field" htmlFor="email-sender-transport">
           <span>{t("emailSender")}</span>
           <select id="email-sender-transport" aria-label={t("emailSender")} className="simple-voter-input simple-delivery-transport"
-            value={sender} disabled={sending}
+            value={sender} disabled={sending || !hasSenderOptions}
             onChange={event => setSender(event.target.value as SenderChoice)}>
             <option value="">-</option>
             {temporaryUrl && <option value="temporary">{t("tempSmtp")}</option>}
@@ -764,7 +765,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         <div className="invitation-readiness" role="status" aria-label="Delivery readiness">
           <div className="invitation-check">
             {sender && senderReady ? <CheckCircle2 size={17} className="invitation-ok" aria-hidden="true" /> : <Mail size={17} aria-hidden="true" />}
-            <span>{!sender ? t("chooseSender") : senderHealth === undefined ? t("checking") : senderReady ? t("readyToSend") : t("notConnected")}</span>
+            <span>{!sender && hasSenderOptions ? t("chooseSender") : senderHealth === undefined ? t("checking") : senderReady ? t("readyToSend") : t("notConnected")}</span>
           </div>
           <div className="invitation-check">
             {issuerReadiness.level === "red" ? <AlertCircle className="invitation-problem" size={17} aria-hidden="true" /> : <Info size={17} aria-hidden="true" />}

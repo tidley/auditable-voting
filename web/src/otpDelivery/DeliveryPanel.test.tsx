@@ -469,6 +469,26 @@ describe("Resident email admission", () => {
     expect(sendCalls).toBe(1);
   });
 
+  it("does not fall back to a working local sender if the selected shared relay is down", async () => {
+    vi.stubEnv("VITE_TEMPORARY_EMAIL_RELAY_URL", "https://shared.test");
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => ({
+      ok: String(input) === "/__email/health",
+      json: async () => ({ service: "auditable-voting-email-sender", transports: ["smtp"], maxRecipients: 1000 }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const props = makeProps();
+    render(<DeliveryPanel {...props} runtime={props.runtime as never} signer={{} as SignerService} />);
+    await importCsv(VALID_CSV);
+    await generateAdmissions();
+    await chooseSender("temporary");
+    expect(await screen.findByText("https://shared.test")).toBeTruthy();
+    expect(screen.getByLabelText("Email sender")).toHaveProperty("value", "temporary");
+    expect(screen.getByRole("button", { name: "Send emails" })).toHaveProperty("disabled", true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/send"))).toBe(false);
+    await userEvent.selectOptions(screen.getByLabelText("Email sender"), "smtp");
+    expect(screen.getByRole("button", { name: "Send emails" })).toHaveProperty("disabled", false);
+  });
+
   it.each(["custom", "temporary"])("sends only through the selected %s relay with NIP-98 authorization", async mode => {
     if (mode === "temporary") vi.stubEnv("VITE_TEMPORARY_EMAIL_RELAY_URL", "https://relay.test");
     const signer = {
