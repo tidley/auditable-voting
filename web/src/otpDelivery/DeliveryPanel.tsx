@@ -132,19 +132,17 @@ function CopyEmail({ row }: { row: EmailDeliveryBundleRow }) {
   useEffect(() => setManual(""), [row.email, row.code, row.voteUrl, locale]);
   const expiry = Date.parse(row.expiresAt);
   const key = row.mastersListNumber;
-  if (!isPaperBallotCode(row.code) || !Number.isFinite(expiry) || !/^https?:\/\//i.test(row.voteUrl)) return null;
+  if (!isPaperBallotCode(row.code) || !Number.isFinite(expiry)) return null;
+  let url: string;
+  try {
+    url = privateAdmissionLink(row.voteUrl, row.code);
+  } catch {
+    return null;
+  }
 
   async function copyEmail() {
     const title = row.questionnaireTitle;
-
     const until = new Date(expiry).toISOString().slice(0, 16).replace("T", " ") + " UTC";
-    let url: string;
-    try {
-      url = privateAdmissionLink(row.voteUrl, row.code);
-    } catch {
-      setManual("");
-      return;
-    }
     const text = {
       en: `Hello${row.name ? " " + row.name : ""},
 
@@ -548,7 +546,10 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
         if (!endpoints.remote && retryableStatus(response.status)) {
           throw new Error(`the dev proxy could not reach the local email sender (HTTP ${response.status}) after one retry. Start the companion with "npm --prefix web run email:dev" and retry; the ledger skips recipients already sent.`);
         }
-        throw new Error(endpoints.remote ? "The relay rejected the batch." : "The local sender rejected the batch.");
+        if (!endpoints.remote && response.status === 403) {
+          throw new Error("Open the organiser directly at the address printed by the local sender, then import the same export again.");
+        }
+        throw new Error(endpoints.remote ? "The relay rejected the batch." : `The local sender rejected the batch (HTTP ${response.status}).`);
       }
       const notAttempted = payload.notAttempted ?? 0;
       const capSuffix = transport === "cashu" && typeof payload.satsSpent === "number"
@@ -625,7 +626,7 @@ export default function DeliveryPanel(props: DeliveryPanelProps) {
     </div> : null}
 
     {(hasCodes || hasBundle) && <p className="simple-voter-note">{t("manualMail")}</p>}
-    {deliveryBundle?.recipients.map((row, index) => <div key={index} className="resident-email-row">
+    {deliveryBundle?.recipients.map((row, index) => <div key={`${row.mastersListNumber}-${index}`} className="resident-email-row">
       <span>{row.email}</span>
       {voterLinkReady && <CopyEmail row={row} />}
     </div>)}

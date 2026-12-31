@@ -441,6 +441,7 @@ test("unknown delivery requires an explicit retry decision and a fresh payment t
 });
 
 test("provider failure hints are shown with recipient, token and key redaction", async () => {
+  assert.doesNotMatch(sanitiseProviderMessage("Link rejected #admission_code=0123456789"), /0123456789/);
   assert.equal(
     sanitiseProviderMessage(
       "Daily limit reached for alice@example.test",

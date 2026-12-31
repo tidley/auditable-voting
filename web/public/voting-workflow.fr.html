@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Étapes du vote et tutoriels · Auditable Voting</title>
+  <link rel="stylesheet" href="./guide-language.css">
+  <script defer src="./guide-language.js"></script>
+</head>
+<body class="guide-edition">
+  <main>
+    <header>
+      <nav aria-label="Accueil">
+        <a href="./">Accueil</a>
+        <a href="./dashboard.html?role=coordinator">Organisateur</a>
+        <a href="./vote.html">Électeur</a>
+        <a href="./dashboard.html?role=auditor">Observateur</a>
+      </nav>
+      <h1>Étapes du vote et tutoriels</h1>
+      <nav aria-label="Sur cette page">
+        <a href="#overview">1. Du questionnaire au résultat</a>
+        <a href="#milestones">2. Comprendre chaque état</a>
+        <a href="#privacy">3. Qui voit quoi ?</a>
+        <a href="#organiser">4. Guide de l’organisateur</a>
+        <a href="#voter">5. Guide de l’électeur</a>
+        <a href="#observer">6. Guide de l’observateur</a>
+        <a href="#sequences">7. Échanges du protocole</a>
+        <a href="#planned">8. Limites de l’admission</a>
+      </nav>
+    </header>
+    <h2 id="overview">1. Du questionnaire au résultat</h2>
+    <p>L’organisateur définit les règles et vérifie l’admission. Le navigateur de l’électeur obtient un justificatif signé à l’aveugle, puis envoie la réponse sous une identité temporaire. L’observateur peut vérifier les preuves et refaire le décompte sans recevoir la liste des électeurs.</p>
+    <p><a href="./demo.html">Ouvrir la démonstration hors ligne</a> pour répéter en neuf chapitres avec des identités fictives. Explorez les rôles, les codes papier, les questions conditionnelles, un accusé perdu, la publication d’un lot et une reprise simulée. Aucun vote réel, connexion, paiement ni message externe. Seule la préférence de thème est partagée. Les écrans de simulation restent en anglais.</p>
+    <aside>Pour un essai en direct, prenez des identités fictives dans deux profils de navigateur distincts et une troisième fenêtre pour l’observation. Les relais sont réels. Ne publiez aucune information personnelle. Pour une répétition sans réseau, utilisez la démonstration hors ligne.</aside>
+    <h2 id="milestones">2. Comprendre chaque état</h2>
+    <dl>
+      <dt>Demande envoyée</dt>
+      <dd>L’accès a été demandé. L’admission reste à confirmer.</dd>
+      <dt>Bulletin reçu</dt>
+      <dd>Les justificatifs sont disponibles. L’électeur doit encore envoyer ses réponses.</dd>
+      <dt>Confirmation du relais</dt>
+      <dd>Un relais a accepté l’événement. Contrôlez séparément sa relecture par un autre abonné et sa récupération par le navigateur de l’organisateur.</dd>
+      <dt>En file privée</dt>
+      <dd>Le gardien a conservé le bulletin. Sa publication et son décompte restent à vérifier.</dd>
+      <dt>Publication</dt>
+      <dd>Le bulletin peut être vérifié publiquement. La décision reste distincte.</dd>
+      <dt>Acceptation vérifiée</dt>
+      <dd>Les contrôles de preuve, de périmètre, de réponse et d’unicité ont réussi.</dd>
+      <dt>Résultat final</dt>
+      <dd>La synthèse publiée peut être comparée à un calcul indépendant.</dd>
+    </dl>
+    <h2 id="privacy">3. Qui voit quoi ?</h2>
+    <dl>
+      <dt>Données publiques</dt>
+      <dd>Définition signée, règles, état, délégations publiques, bulletins publiés et preuves, décisions d’acceptation ou de rejet, total attendu lorsqu’il est publié et synthèse finale. Le nombre attendu est publié séparément de la liste nominative.</dd>
+      <dt>Données privées ou locales</dt>
+      <dd>Clés de connexion et de signature, liste des électeurs, notes, liens privés, codes d’admission, secrets et facteurs de masquage, justificatifs inutilisés, contenu des messages chiffrés et sauvegardes. L’électeur conserve ses données de reprise.</dd>
+      <dt>Ce que voient les intermédiaires</dt>
+      <dd>L’émetteur voit l’identité admise et ses demandes. Le gardien chargé des lots voit ce qu’il reçoit et à quel moment. Les relais voient les événements publics, les enveloppes chiffrées et les métadonnées réseau. Le service d’envoi connaît les adresses et les liens privés.</dd>
+    </dl>
+    <h2 id="organiser">4. Guide de l’organisateur</h2>
+    <ol>
+      <li>Dans <strong>Préparer</strong>, saisissez le titre, la description et au moins une question. Vérifiez les horaires, les groupes, les questions obligatoires et les conditions. L’identifiant du questionnaire figure dans ses paramètres.</li>
+      <li>En bas, <strong>Go Live</strong> publie le questionnaire et ouvre le vote. Pour voir l’étape suivante sans publier, choisissez <strong>Suivant</strong> vers le gardien puis confirmez l’aperçu. Les paramètres publiés deviennent accessibles en lecture seule.</li>
+      <li>En mode <strong>Navigateur seul</strong>, gardez l’onglet de l’organisateur ouvert et connecté. Pour déléguer l’émission des justificatifs, ouvrez <strong>Gardien</strong> et copiez la commande de démarrage rapide. Exécutez-la dans un terminal privé sur une machine de confiance. Elle contient une clé privée.</li>
+      <li>Avant de partager le lien, vérifiez que l’émetteur est prêt. Dans <strong>Électeurs</strong>, partagez le lien ou le code QR de l’invitation générale. Consultez les demandes dans <strong>Participants</strong>. La réception du bulletin confirme l’arrivée des justificatifs. Aucune réponse individuelle ne figure sur cette liste.</li>
+    </ol>
+    <p>Sous Linux x64, le démarrage rapide télécharge <a href="https://blossom.nsite.run/12859da437957b80bb3b8da306608db580b626c9d8b6e251be35d27a0f7c4b60">Guardian 0.1.53 sur Blossom</a> et vérifie le SHA-256 avant extraction, sauf si vous indiquez un exécutable local. Pour les codes papier et courriel, utilisez au moins cette version ou le navigateur seul.</p>
+    <p>Laissez le gardien et l’onglet ouverts pendant la configuration. La délégation et la configuration chiffrée du tour arrivent séparément. Si aucun relais ne confirme cette dernière après la nouvelle tentative automatique, laissez le processus en marche et choisissez <strong>Réessayer la configuration</strong>. Pour renvoyer l’ensemble, ouvrez les détails de connexion et confirmez la configuration.</p>
+    <p>Le bleu indique qu’un relais a accepté la configuration. Pour confirmer son application, cherchez <code>worker election config applied</code> dans le terminal du bon tour. La ligne <code>activating delegation</code> seule ne suffit pas. Le vert indique que le gardien signale ce tour comme actif. L’alerte de déconnexion apparaît après la perte d’un état actif.</p>
+    <h3>Accès général, liens privés et invitations Nostr</h3>
+    <p>Un lien général permet de demander l’accès. Un lien privé est utilisable par quiconque le détient, dans la limite choisie de 1 à 10 000 électeurs distincts. Chaque personne admise reçoit ses propres justificatifs. Les inscriptions par lien privé restent sur la fiche du lien.</p>
+    <p>Ajoutez ou importez des clés publiques <code>npub</code>. Les notes sont internes. L’organisateur peut réutiliser sa liste pour un autre tour, qui exige de nouveaux justificatifs. <strong>Inviter</strong> envoie un message Nostr. Un lien personnalisé contient la clé publique et exige une connexion avec le compte correspondant.</p>
+    <h3>Bulletins papier</h3>
+    <p>Dans <strong>Électeurs → Bulletins papier</strong>, collez les numéros du registre. Vérifiez la quantité et l’expiration locale. Générez les codes imprimables puis ouvrez les bulletins. Chaque feuille A4 peut être imprimée, enregistrée en PDF ou téléchargée en HTML. Distribuez une feuille par personne. Le QR ouvre uniquement le questionnaire. Sans QR, communiquez le lien séparément. Seule la réponse envoyée en ligne compte.</p>
+    <h3>Admission par courriel</h3>
+    <ol>
+      <li>Dans <strong>Électeurs</strong>, ouvrez l’admission par courriel. Importez un CSV ou ajoutez une ligne par personne avec son numéro et son adresse. Sur un écran étroit, les champs se placent sous leurs libellés. Vérifiez la liste et exportez les contacts si nécessaire.</li>
+      <li>Vérifiez la date locale proposée, dans 24 heures, ou modifiez-la. Générez les codes une seule fois. L’expiration figure en UTC dans le message. Les codes restent masqués. Exportez les codes avant de recharger la page. Ils disparaissent de l’écran mais restent valides. Gardez le fichier privé et supprimez-le après usage.</li>
+      <li>Pour un envoi manuel, choisissez <strong>Copier le courriel</strong> sur la ligne du destinataire. Collez le texte dans un message individuel. Vérifiez l’adresse et envoyez depuis votre messagerie. La copie ne modifie pas l’état de livraison. Évitez un deuxième envoi en lot.</li>
+      <li>Pour un envoi groupé, lancez <code>npm --prefix web run email:sender</code> sur l’ordinateur configuré. Dans la page locale de l’organisateur, importez le fichier de codes. Vérifiez le nombre et le lien public d’origine. Laissez l’URL du relais vide et utilisez la messagerie configurée, SMTP ou cashu.email. Le site public seul ne peut pas utiliser votre compte local.</li>
+    </ol>
+    <p>Gardez l’émetteur d’origine actif. Un relais de messagerie distant voit les adresses et les codes. N’utilisez qu’un service de confiance. Importez le CSV des résultats pour actualiser les états. L’acceptation par le fournisseur ne garantit pas l’arrivée dans la boîte de réception. Faites un essai sur un autre appareil et gardez une solution papier.</p>
+    <p>Dans <strong>Résultats</strong>, attendez la publication du dernier lot privé. Choisissez <strong>Clore et publier</strong>, puis confirmez. Si le vote est déjà clos, choisissez <strong>Publier les résultats</strong>. Quand il reste des admissions papier ou par courriel non révoquées, même expirées, le décompte seul ne déclenche pas la clôture.</p>
+    <h2 id="voter">5. Guide de l’électeur</h2>
+    <ol>
+      <li>Ouvrez l’invitation sur votre appareil. Dans un nouveau courriel, suivez le lien privé et choisissez <strong>Demander un bulletin</strong>. Il contient déjà votre code. Ne transférez pas ce lien. Si vous avez actualisé la page avant la demande, rouvrez le courriel.</li>
+      <li>Avec une feuille papier ou un ancien courriel, saisissez les dix chiffres et choisissez <strong>Utiliser le code d’accès</strong>. Seules les anciennes séries exigent aussi le numéro du registre. Corrigez une erreur sur la même page et gardez la même identité.</li>
+      <li>Avec une invitation ordinaire, choisissez le tour puis commencez. Si la demande ne part pas automatiquement, demandez le bulletin. Attendez les justificatifs. Si nécessaire, contactez l’organisateur du tour dans <strong>Messages</strong>. Entrée envoie le message et Maj+Entrée insère une ligne.</li>
+      <li>Répondez aux questions obligatoires visibles. Une réponse peut faire apparaître une question complémentaire. Relisez avant d’envoyer. Une fois soumises, les réponses sont verrouillées. Conservez le code court ou les trois mots de la <strong>Référence du vote</strong>, qui se rouvre au retour sur ce bulletin. Passez au questionnaire suivant s’il en reste.</li>
+    </ol>
+    <p>Près du menu, changez de thème ou de langue et ouvrez l’aide. Le choix du thème est conservé dans le navigateur. L’observateur peut toujours choisir l’anglais, le français ou le tamoul. Pour les électeurs, seules les langues disponibles pour le tour sont proposées. Le texte manquant reste en anglais. Changer de langue conserve les réponses, les conditions et la référence.</p>
+    <h2 id="observer">6. Guide de l’observateur</h2>
+    <ol>
+      <li>Recherchez le questionnaire par identifiant ou organisateur. Vérifiez les règles, l’autorité de l’émetteur et la politique de publication. Dans <strong>Votes soumis</strong>, filtrez par code court ou par les trois mots. Pour un lot privé, attendez sa publication.</li>
+      <li>Actualisez la vue. Vérifiez les preuves, les groupes autorisés, les réponses et les doublons. Affichez les votes non valides pour comprendre les rejets. Une réponse chiffrée laisse voir son état. La lecture de son contenu exige la bonne clé.</li>
+      <li>Comparez le nombre attendu, les réponses reçues, les votes acceptés et les pourcentages par question. Trois réponses acceptées sur trois et une réponse provisoire correspondent à trois votes. Le provisoire sert au suivi en direct. Les relais peuvent alimenter deux écrans à des moments différents.</li>
+      <li>Refaites le décompte des votes acceptés et comparez-le au résultat final. Signalez les écarts ou preuves manquantes. Un accusé privé à lui seul ne prouve pas l’inclusion publique.</li>
+    </ol>
+    <h2 id="sequences">7. Échanges du protocole</h2>
+    <h3>Admission et émission</h3>
+    <ol>
+      <li>Électeur → émetteur. Le navigateur calcule l’empreinte du code pour ce tour et envoie une demande chiffrée avec son identifiant et les données masquées. Les anciens codes incluent aussi le numéro dans le calcul.</li>
+      <li>Émetteur → électeur. Il vérifie horaires, admissibilité, groupes et état du code. À la première utilisation, il lie l’admission à la clé publique de l’électeur. Il conserve l’empreinte et l’état. Il renvoie les signatures et la référence à la définition. L’électeur retire le masque localement.</li>
+    </ol>
+    <h3>Publication des lots privés</h3>
+    <ol>
+      <li>Électeur → gardien désigné. Le bulletin chiffré suit les relais de messages privés autorisés. Le gardien le valide et le conserve avant d’envoyer un accusé chiffré. Le suivi de la file est agrégé.</li>
+      <li>Au seuil ou à l’échéance prévus, le gardien fixe le lot, le mélange, conserve les événements signés puis les publie avec un relevé agrégé. Ce relevé indique identifiant, motif et quantité. Pour le consulter, utilisez un lecteur Nostr externe.</li>
+    </ol>
+    <aside>Avant le vote, vérifiez la clé du gardien, les relais, le seuil, l’échéance et les autorisations signées de mise en file et de publication. Sans circuit privé valide, le vote suit la voie publique habituelle. La présence d’un gardien ne garantit donc pas la confidentialité de l’heure d’envoi.</aside>
+    <h3>Nouvelle tentative et reprise</h3>
+    <p>En cas d’accusé perdu, gardez la même identité, la clé de réponse et la demande d’origine. Vérifiez l’identifiant initial dans les messages NIP-17. Les enveloppes peuvent changer. Le gardien peut renvoyer les mêmes événements signés. Leurs identifiants stables permettent d’éliminer les doublons. Après restauration, reprenez l’écoute et contrôlez les décisions publiques.</p>
+    <h2 id="planned">8. Limites de l’admission</h2>
+    <p>Les codes papier et les liens par courriel utilisent le même registre. Le contrôle des doublons porte sur le lot courant. Ne régénérez pas la liste car d’anciens codes peuvent rester valides. Une admission utilisée ne peut pas passer à une autre identité. Par défaut, le papier donne accès aux questions principales. Affectez un groupe pour les autres questions.</p>
+    <p>Chaque tour exige de nouveaux justificatifs. Les autorisations signées réutilisables et l’envoi par SMS ne sont pas disponibles. La connexion du gardien aux relais est indépendante du service de messagerie.</p>
+    <footer>
+      <nav aria-label="Autres guides">
+      <a href="./project-explainer.fr.html">Comment fonctionne le vote vérifiable</a>
+      <a href="./demo-guide.fr.html">Guide de démonstration</a>
+      <a href="./technical-details.fr.html">Protocole et détails techniques</a>
+      </nav>
+    </footer>
+  </main>
+</body>
+</html>

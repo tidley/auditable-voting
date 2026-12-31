@@ -16,17 +16,17 @@ resident.
 
 Each message contains:
 
-- the questionnaire title and voter link;
-- the master-list number;
-- the formatted admission code;
-- the expiry in UTC;
-- numbered redemption instructions;
-- warnings that the code is single-use, is not part of the anonymous ballot,
-  and must not be forwarded.
+- The questionnaire title, a private voting link and its UTC expiry
+- Instructions to request a ballot and keep the link private
 
-The code is never placed in the URL. The emailed link deliberately omits
-`request_ballot` and `auto_request`, so the recipient starts at the admission-code
-form.
+Use **Copy email** beside a resident to paste a private voting link into a single message. Check the recipient before sending. Copying leaves delivery status unchanged, so avoid sending the same batch again. Narrow screens show labelled fields. To use a local mailbox from a hosted round, export the codes and import that file in the local organiser on the computer running the sender. Leave Relay URL blank and check the original public voter link. Keep the original issuer running.
+
+The exported voter URL stays public. The sender adds the admission code only
+to the private message, in the URL fragment after `#`. The browser removes
+the fragment before rendering and holds the code in memory. The recipient
+chooses **Request ballot**. Simply opening the email does not redeem access.
+Disable click tracking and test that your mail client preserves fragments.
+Update the voter site before rolling out the new sender.
 
 ## Architecture
 
@@ -263,10 +263,8 @@ cryptographic control; expert operators can still export and use the CLI.
 ## Recipient flow
 
 1. Open the email and the voter link in a private window or a separate device.
-2. Enter the admission code. Older alphanumeric codes may also ask for the
-   master-list number.
-3. Request the ballot.
-4. Complete the questionnaire and submit.
+2. Choose **Request ballot**. For an older email, enter the separate code instead.
+3. Wait for the credential, complete the questionnaire and submit.
 
 The ballot credential is issued by the organiser browser or a delegated Guardian
 worker. Email delivery and ballot issuance are separate:
@@ -292,7 +290,7 @@ important consequence:
 - The public static app (for example `https://vote.orangesync.tech`) can be the
   voter target, but the coordinator must generate a matching public link.
 - The email link always omits `request_ballot`/`auto_request`, so the recipient
-  starts at the admission-code form.
+  chooses **Request ballot** before the app redeems access.
 
 For a same-machine pilot, a localhost link is acceptable. For a real election,
 plan the public URL before importing residents.
@@ -314,10 +312,9 @@ Send one controlled message first:
 
 5. Check the message content:
    - correct recipient and questionnaire title;
-   - master-list number and formatted code;
-   - readable UTC expiry;
-   - clickable link and fallback URL;
-   - no code in the link;
+   - a private link with the code only in the fragment
+   - readable UTC expiry
+   - no master-list number or separate code to type
    - no `request_ballot`/`auto_request`;
    - warning that the code is single-use.
 
@@ -438,7 +435,7 @@ higher volume.
 - [ ] Publish the questionnaire.
 - [ ] Import a controlled resident and generate a code.
 - [ ] Send one test and check inbox, spam, SPF, DKIM and DMARC.
-- [ ] Confirm the voter link opens the admission-code form.
+- [ ] Confirm the voter link offers **Request ballot** without requiring code entry.
 - [ ] Confirm the ballot issuer (browser or Guardian) is online.
 - [ ] Run a 2–3 resident pilot before the full roster.
 - [ ] Document consent, retention and the paper/manual fallback.

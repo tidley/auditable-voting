@@ -240,6 +240,7 @@ export function sanitiseProviderMessage(reason, hint = "") {
     .filter((value) => typeof value === "string" && value.trim())
     .join(" — ")
     .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/admission_code(?:=|%3D)[A-Z0-9-]+/gi, "[redacted admission]")
     .replace(/\bnsec1[0-9a-z]+\b/gi, "[redacted key]")
     .replace(/\bcashu[0-9a-z]+\b/gi, "[redacted token]")
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted recipient]")

@@ -215,8 +215,9 @@ time.
 7. With the local companion connected, choose **SMTP mailbox** or
    **cashu.email** and select **Send emails**. The companion sends one message
    per resident and the **Delivery** column updates automatically. Each email
-   includes the questionnaire title, public voter link, master-list number,
-   formatted code, human-readable UTC expiry and numbered redemption steps.
+   includes a private link with the code in its fragment, title, UTC expiry and
+   instructions. **Copy email** copies just one invitation. Manual delivery
+   leaves the batch ledger unchanged. Avoid sending twice.
 8. If direct sending is unavailable, select **Export codes** to download the sensitive
    bundle and use the CLI fallback below. Its columns are:
 
@@ -224,7 +225,7 @@ time.
    masters_list_number,email,phone,name,code,expires_at,questionnaire_title,vote_url
    ```
 
-   The link contains the normal public questionnaire parameters, never an
+   The exported CSV link contains the normal public questionnaire parameters, never an
    admission code or private invite bearer code. The CSV itself contains
    plaintext codes and contact details: store it securely, do not commit it, and
    delete it after use.
@@ -274,8 +275,8 @@ browser profile on the same machine; it is not a public deployment.
    The captured message appears in Mailpit.
 
 5. Open the message and voter link in a private browser profile. The email link
-   deliberately omits `request_ballot=1`; enter the number/code and request the
-   ballot from the admission-code form.
+   omits `request_ballot=1`. Select **Request ballot** without entering a code.
+   Confirm that the fragment disappears and a mail preview cannot redeem it.
 
 For local Cashu testing, the opt-in fixture mints one testnut token without
 printing it:
@@ -310,24 +311,21 @@ Hello <resident name>,
 
 You are invited to take part in "<questionnaire title>".
 
-1. Open this link on your device:
-   <public voter link>
-2. Select "Use admission code".
-3. Enter your admission code:
-   Admission code: <12345-67890>
-4. Request your ballot and wait until it is received before answering.
+Open this link on your device and select Request ballot
+<private voter link>
 
-This code expires at <readable date and time> UTC.
+Wait for your ballot, answer the questions and submit. Keep your vote reference.
+
+This link expires at <readable date and time> UTC.
 It is single-use and only grants access. It is not included in your anonymous ballot.
 Do not forward this email.
 
-If the code has expired or does not work, contact the organiser using the
+If the link has expired or does not work, contact the organiser using the
 contact details you were given separately.
 ```
 
-The HTML alternative makes the voter link clickable, shows a plain fallback URL,
-formats the code in a monospaced block and escapes all names/title text. The
-admission code is never placed in the URL.
+The HTML message uses a clickable link. The fragment contains the admission
+code. Protect the entire link, including in mail archives and clipboard history.
 
 ## Delivery readiness
 

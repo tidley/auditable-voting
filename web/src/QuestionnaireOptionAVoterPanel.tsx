@@ -983,14 +983,15 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
   const waitForAdmissionCode = inviteContext.electionId === currentQuestionnaireId
     && new URLSearchParams(window.location.search).get("admission") === "code";
   useEffect(() => {
-    if (settingsMode || !waitForAdmissionCode || !snapshot?.loginVerified || snapshot.electionId !== currentQuestionnaireId) return;
+    // The invite is available before login. Only the button waits for a verified identity.
+    if (settingsMode || !waitForAdmissionCode) return;
     const code = takeEmailAdmission(currentQuestionnaireId, inviteContext.coordinatorNpub ?? "");
-    if (!code || snapshot.credentialReady || snapshot.submission) return;
+    if (!code || snapshot?.credentialReady || snapshot?.submission) return;
     setPaperBallotCode(code);
     const legacy = /[A-Z]/.test(code);
     setOlderCode(legacy);
     setFromEmail(!legacy);
-  }, [settingsMode, waitForAdmissionCode, currentQuestionnaireId, inviteContext.coordinatorNpub, snapshot?.loginVerified, snapshot?.electionId, snapshot?.credentialReady, snapshot?.submission]);
+  }, [settingsMode, waitForAdmissionCode, currentQuestionnaireId, inviteContext.coordinatorNpub, snapshot?.credentialReady, snapshot?.submission]);
   const autoRequestBlindSigningKeyReady = Boolean(
     (activeInvite?.electionId === currentQuestionnaireId ? activeInvite.blindSigningPublicKey : null)
     ?? (snapshot?.inviteMessage?.electionId === currentQuestionnaireId ? snapshot.inviteMessage.blindSigningPublicKey : null)
@@ -4897,7 +4898,7 @@ export default function QuestionnaireOptionAVoterPanel(props: QuestionnaireOptio
               <p className='simple-questionnaire-voter-description'>{questionnaireDescriptionText}</p>
             ) : null}
           </div>
-          {!fromEmail && <div className='simple-questionnaire-voter-landing-action'>
+          {(!fromEmail || snapshot?.credentialReady) && <div className='simple-questionnaire-voter-landing-action'>
             <UiButton
               icon='chevronRight'
               iconPosition='end'

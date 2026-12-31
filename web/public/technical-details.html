@@ -189,7 +189,9 @@
         .toc { position: static; max-height: none; }
       }
     </style>
-  </head>
+    <link rel="stylesheet" href="./guide-language.css">
+  <script defer src="./guide-language.js"></script>
+</head>
   <body>
     <main class="page">
       <header class="topbar">
@@ -248,11 +250,11 @@ This is the practical browser-based flow. The root landing page defaults to **Ob
 3. Add or import voter `npub`s in **Voters** when you want to invite voters once and reuse that eligibility for later questionnaires from the same organiser. Each invited voter can have an internal note, and remains eligible for later questionnaires until removed. Click **Apply to current questionnaire** to project the roster into the active questionnaire whitelist and publish one roster-free public questionnaire announcement. After one questionnaire is published, **Start new round** appears under **Questionnaire** and creates a fresh questionnaire ID from the current setup. When an invited-voter roster exists it offers **Publish to invited voters**, which publishes and projects the roster in one flow; without a roster it offers **Publish new round** and creates an open round for general, private, paper or email admission. Email and paper contacts and their admission codes are not carried between rounds. The roster is organiser-local; it is not published and is not a reusable ballot credential.
 4. Use **Copy personalised link** beside an invited/whitelisted voter when the link should carry that invited voter `npub`. The voter must still sign in as that `npub`; the personalised URL reveals the invitee `npub` to whoever sees the link.
 5. Send Nostr invite DMs with **Invite** beside each Nostr invite voter. Voters who claimed a private link stay in the private invite cards and are not repeated in the Nostr invite action list.
-6. For email access, open **Voters → Resident email admission**. Import a contact CSV or choose **Add row**. Check the 24-hour expiry, then choose **Generate admission codes**. Use **Send emails** with a configured sender or **Export codes** to save the private bundle before reloading. Codes remain valid after a reload.
+6. For email access, open **Voters → Resident email admission**. Import a contact CSV or choose **Add row**. Check the 24-hour expiry, then choose **Generate admission codes**. Use **Send emails** with a configured sender or **Export codes** to save the private bundle before reloading. Codes remain valid after a reload. Use **Copy email** beside a resident to paste a private voting link into a single message. Check the recipient before sending. Copying leaves delivery status unchanged, so avoid sending the same batch again. Narrow screens show labelled fields. To use a local mailbox from a hosted round, export the codes and import that file in the local organiser on the computer running the sender. Leave Relay URL blank and check the original public voter link. Keep the original issuer running.
 
 ### 4. Voter requests and submits
 
-1. Open the invite on the voter’s device. For paper or email access, enter the ten digits and select **Use admission code**. Wait for the ballot credential before submitting.
+1. Open the invite on the voter’s device. Open the private email link and choose **Request ballot**. The link already contains the code. Keep it private. If you refresh before requesting, reopen the link from your email. For paper or an older email, enter the ten digits and select **Use admission code**. Wait for the ballot credential before submitting.
 2. Open the pending questionnaire.
 3. Click **Request ballot** if the blind credential request does not start automatically. Current questionnaires request one scoped credential for the response group; large request bundles may be compressed before NIP-17 encryption, with plain JSON kept as the fallback.
 4. Wait for the ballot credential to be ready.
@@ -475,7 +477,7 @@ The observer view uses one live subscription for the selected questionnaire and 
 ## Current Limits
 
 - Public relays can delay, drop, or rate-limit traffic.
-- Public questionnaire refresh reads and organiser blind-DM history reads are serialized and scoped to a smaller primary relay subset, but relay-side limits can still affect freshness during busy runs.
+- Public questionnaire reads allow up to three concurrent queries. Organiser blind-DM history uses a smaller primary relay subset, but relay-side limits can still affect freshness during busy runs.
 - Organiser private keys and blind-signing keys are browser-local.
 - The questionnaire path is currently single-organiser.
 - Larger multi-organiser live runs are still operationally fragile on public relays.

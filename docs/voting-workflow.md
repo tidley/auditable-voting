@@ -19,7 +19,7 @@ flowchart TD
     A[Organiser prepares questions and eligibility] --> B[Publish signed definition]
     B --> C{Admission route}
     C --> D[General or private invitation]
-    C --> E[Printed or emailed code]
+    C --> E[Printed code or private email link]
     D --> F[Issuer checks eligibility]
     E --> G[Derive admission hash locally — number only for legacy codes]
     G --> F
@@ -84,7 +84,7 @@ both issuer and ballot worker, that operator has both roles' visibility.
    Give each voter only their own pages. Share the voting link if no QR appears.
    The issuer keeps an election/code hash and lifecycle metadata, not the
    roster. Older hashes also use the master-list number.
-6. For the local sender, run `npm --prefix web run email:sender` and open its local URL. For email access, open **Voters → Resident email admission**. Import a contact CSV or choose **Add row**. Check the 24-hour expiry, then choose **Generate admission codes**. Use **Send emails** with a configured sender or **Export codes** to save the private bundle before reloading. Codes remain valid after a reload. **Export** before generation saves contacts only. The companion sends one message per resident via SMTP or cashu.email. The mail provider can see each recipient’s code. See [the email runbook](otp-delivery.md).
+6. For the local sender, run `npm --prefix web run email:sender` and open its local URL. For email access, open **Voters → Resident email admission**. Import a contact CSV or choose **Add row**. Check the 24-hour expiry, then choose **Generate admission codes**. Use **Send emails** with a configured sender or **Export codes** to save the private bundle before reloading. Codes remain valid after a reload. Use **Copy email** beside a resident to paste a private voting link into a single message. Check the recipient before sending. Copying leaves delivery status unchanged, so avoid sending the same batch again. Narrow screens show labelled fields. To use a local mailbox from a hosted round, export the codes and import that file in the local organiser on the computer running the sender. Leave Relay URL blank and check the original public voter link. Keep the original issuer running. **Export** before generation saves contacts only. The companion sends one message per resident via SMTP or cashu.email. The mail provider can see each recipient’s code. See [the email runbook](otp-delivery.md).
 7. Do not generate another paper or email batch for the same roster after
    reload: with hash-only storage the app cannot find and revoke the earlier
    codes. Both may remain usable. Duplicate checks cover the open batch only.
@@ -108,8 +108,7 @@ flowchart LR
 
 ## 5. Voter tutorial
 
-1. Scan the QR or open your invite. For a paper or email code, enter the ten
-   digits and select **Use admission code**. Older codes with letters also
+1. Scan the QR or open your invite. Open the private email link and choose **Request ballot**. The link already contains the code. Keep it private. If you refresh before requesting, reopen the link from your email. For paper or an older email, enter the ten digits and select **Use admission code**. Older codes with letters also
    need a master-list number. Marks on paper do not count. Submit online.
    Neither the number nor the code goes into your anonymous ballot.
 2. Correct a mistyped admission entry while access is

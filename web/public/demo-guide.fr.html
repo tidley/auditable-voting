@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guide de démonstration · Auditable Voting</title>
+  <link rel="stylesheet" href="./guide-language.css">
+  <script defer src="./guide-language.js"></script>
+</head>
+<body class="guide-edition">
+  <main>
+    <header>
+      <nav aria-label="Accueil">
+        <a href="./">Accueil</a>
+        <a href="./dashboard.html?role=coordinator">Organisateur</a>
+        <a href="./vote.html">Électeur</a>
+        <a href="./dashboard.html?role=auditor">Observateur</a>
+      </nav>
+      <h1>Guide de démonstration</h1>
+      <nav aria-label="Sur cette page">
+        <a href="#overview">Répéter la démonstration</a>
+        <a href="#one-minute">Présentation en une minute</a>
+        <a href="#roles">Rôles</a>
+        <a href="#demo">Démonstration en cinq minutes</a>
+        <a href="#screens">Ce qu’il faut montrer à l’écran</a>
+        <a href="#questions">Questions fréquentes</a>
+        <a href="#comparison">Comparaison avec un questionnaire classique</a>
+        <a href="#privacy">Confidentialité</a>
+        <a href="#limits">Limites à préciser</a>
+        <a href="#try-next">Pour aller plus loin</a>
+      </nav>
+    </header>
+    <h2 id="overview">Répéter la démonstration</h2>
+    <p><a href="./demo.html">Ouvrir la démonstration hors ligne</a> pour répéter en neuf chapitres avec des identités fictives. Explorez les rôles, les codes papier, les questions conditionnelles, un accusé perdu, la publication d’un lot et une reprise simulée. Aucun vote réel, connexion, paiement ni message externe. Seule la préférence de thème est partagée. Les écrans de simulation restent en anglais.</p>
+    <h2 id="one-minute">Présentation en une minute</h2>
+    <p>L’organisateur définit les règles et vérifie l’admission. Le navigateur de l’électeur obtient un justificatif signé à l’aveugle, puis envoie la réponse sous une identité temporaire. L’observateur peut vérifier les preuves et refaire le décompte sans recevoir la liste des électeurs.</p>
+    <h2 id="roles">Rôles</h2>
+    <dl>
+      <dt>Organisateur</dt>
+      <dd>Prépare le questionnaire, fixe les conditions d’accès et les horaires, invite, suit les demandes et publie les résultats. Le gardien peut assurer les opérations déléguées lorsque le navigateur est hors ligne.</dd>
+      <dt>Électeur</dt>
+      <dd>Demande un bulletin, complète les questions qui lui sont destinées et conserve sa référence pour retrouver sa réponse. Une invitation seule ne prouve pas qu’un vote a été compté.</dd>
+      <dt>Observateur</dt>
+      <dd>Consulte les événements publics sans clé d’organisateur. Vérifie la définition signée, les décisions et le total des bulletins valides. Signale les écarts.</dd>
+    </dl>
+    <h2 id="demo">Démonstration en cinq minutes</h2>
+    <aside>Pour un essai en direct, prenez des identités fictives dans deux profils de navigateur distincts et une troisième fenêtre pour l’observation. Les relais sont réels. Ne publiez aucune information personnelle. Pour une répétition sans réseau, utilisez la démonstration hors ligne.</aside>
+    <h3>Préparer, ouvrir et inviter</h3>
+    <ol>
+      <li>Dans <strong>Préparer</strong>, saisissez le titre, la description et au moins une question. Vérifiez les horaires, les groupes, les questions obligatoires et les conditions. L’identifiant du questionnaire figure dans ses paramètres.</li>
+      <li>En bas, <strong>Go Live</strong> publie le questionnaire et ouvre le vote. Pour voir l’étape suivante sans publier, choisissez <strong>Suivant</strong> vers le gardien puis confirmez l’aperçu. Les paramètres publiés deviennent accessibles en lecture seule.</li>
+      <li>En mode <strong>Navigateur seul</strong>, gardez l’onglet de l’organisateur ouvert et connecté. Pour déléguer l’émission des justificatifs, ouvrez <strong>Gardien</strong> et copiez la commande de démarrage rapide. Exécutez-la dans un terminal privé sur une machine de confiance. Elle contient une clé privée.</li>
+      <li>Avant de partager le lien, vérifiez que l’émetteur est prêt. Dans <strong>Électeurs</strong>, partagez le lien ou le code QR de l’invitation générale. Consultez les demandes dans <strong>Participants</strong>. La réception du bulletin confirme l’arrivée des justificatifs. Aucune réponse individuelle ne figure sur cette liste.</li>
+    </ol>
+    <h3>Participer et conserver la référence</h3>
+    <ol>
+      <li>Ouvrez l’invitation sur votre appareil. Dans un nouveau courriel, suivez le lien privé et choisissez <strong>Demander un bulletin</strong>. Il contient déjà votre code. Ne transférez pas ce lien. Si vous avez actualisé la page avant la demande, rouvrez le courriel.</li>
+      <li>Avec une feuille papier ou un ancien courriel, saisissez les dix chiffres et choisissez <strong>Utiliser le code d’accès</strong>. Seules les anciennes séries exigent aussi le numéro du registre. Corrigez une erreur sur la même page et gardez la même identité.</li>
+      <li>Avec une invitation ordinaire, choisissez le tour puis commencez. Si la demande ne part pas automatiquement, demandez le bulletin. Attendez les justificatifs. Si nécessaire, contactez l’organisateur du tour dans <strong>Messages</strong>. Entrée envoie le message et Maj+Entrée insère une ligne.</li>
+      <li>Répondez aux questions obligatoires visibles. Une réponse peut faire apparaître une question complémentaire. Relisez avant d’envoyer. Une fois soumises, les réponses sont verrouillées. Conservez le code court ou les trois mots de la <strong>Référence du vote</strong>, qui se rouvre au retour sur ce bulletin. Passez au questionnaire suivant s’il en reste.</li>
+    </ol>
+    <h3>Contrôler les événements puis publier</h3>
+    <p>Dans <strong>Résultats</strong>, attendez la publication du dernier lot privé. Choisissez <strong>Clore et publier</strong>, puis confirmez. Si le vote est déjà clos, choisissez <strong>Publier les résultats</strong>. Quand il reste des admissions papier ou par courriel non révoquées, même expirées, le décompte seul ne déclenche pas la clôture.</p>
+    <ol>
+      <li>Recherchez le questionnaire par identifiant ou organisateur. Vérifiez les règles, l’autorité de l’émetteur et la politique de publication. Dans <strong>Votes soumis</strong>, filtrez par code court ou par les trois mots. Pour un lot privé, attendez sa publication.</li>
+      <li>Actualisez la vue. Vérifiez les preuves, les groupes autorisés, les réponses et les doublons. Affichez les votes non valides pour comprendre les rejets. Une réponse chiffrée laisse voir son état. La lecture de son contenu exige la bonne clé.</li>
+      <li>Comparez le nombre attendu, les réponses reçues, les votes acceptés et les pourcentages par question. Trois réponses acceptées sur trois et une réponse provisoire correspondent à trois votes. Le provisoire sert au suivi en direct. Les relais peuvent alimenter deux écrans à des moments différents.</li>
+      <li>Refaites le décompte des votes acceptés et comparez-le au résultat final. Signalez les écarts ou preuves manquantes. Un accusé privé à lui seul ne prouve pas l’inclusion publique.</li>
+    </ol>
+    <h2 id="screens">Ce qu’il faut montrer à l’écran</h2>
+    <ul>
+      <li>Organisateur. Montrez la règle d’admission, le lien général, le statut des demandes et les résultats agrégés. Cachez les clés, les coordonnées et les liens privés.</li>
+      <li>Électeur. Montrez l’arrivée du bulletin, une question conditionnelle et la référence obtenue après l’envoi. Rouvrez la page pour montrer la réponse verrouillée.</li>
+      <li>Observateur. Recherchez le vote fictif, vérifiez la décision et comparez le résultat publié. Expliquez tout délai de propagation ou de publication par lots.</li>
+    </ul>
+    <p>Près du menu, changez de thème ou de langue et ouvrez l’aide. Le choix du thème est conservé dans le navigateur. L’observateur peut toujours choisir l’anglais, le français ou le tamoul. Pour les électeurs, seules les langues disponibles pour le tour sont proposées. Le texte manquant reste en anglais. Changer de langue conserve les réponses, les conditions et la référence.</p>
+    <h2 id="questions">Questions fréquentes</h2>
+    <dl>
+      <dt>Pourquoi ne pas utiliser un sondage classique ?</dt>
+      <dd>Ici, des tiers peuvent refaire le décompte des votes vérifiables.</dd>
+      <dt>L’organisateur connaît-il le choix de chacun ?</dt>
+      <dd>La réponse publique ne contient pas la clé habituelle du votant. Les horaires et les petits groupes peuvent toutefois donner des indices.</dd>
+      <dt>Peut-on voter deux fois ?</dt>
+      <dd>Le premier usage valide d’un justificatif compte. La qualité du registre d’admission reste essentielle.</dd>
+      <dt>Que doit vérifier l’électeur ?</dt>
+      <dd>Une fois le bulletin publié, retrouvez sa référence et vérifiez son acceptation. Une simulation ne constitue pas une preuve.</dd>
+      <dt>Peut-on organiser une élection officielle ?</dt>
+      <dd>Ce prototype sert aux essais. Il faut des garanties et des contrôles supplémentaires pour un scrutin officiel.</dd>
+    </dl>
+    <h2 id="comparison">Comparaison avec un questionnaire classique</h2>
+    <p>Un formulaire classique centralise généralement la collecte et le calcul chez un fournisseur. Ici, le contrôle d’accès, la remise anonyme et la vérification du résultat sont séparés. Cela exige davantage de gestion des clés, des relais et des sauvegardes.</p>
+    <h2 id="privacy">Confidentialité</h2>
+    <dl>
+      <dt>Données publiques</dt>
+      <dd>Définition signée, règles, état, délégations publiques, bulletins publiés et preuves, décisions d’acceptation ou de rejet, total attendu lorsqu’il est publié et synthèse finale. Le nombre attendu est publié séparément de la liste nominative.</dd>
+      <dt>Données privées ou locales</dt>
+      <dd>Clés de connexion et de signature, liste des électeurs, notes, liens privés, codes d’admission, secrets et facteurs de masquage, justificatifs inutilisés, contenu des messages chiffrés et sauvegardes. L’électeur conserve ses données de reprise.</dd>
+      <dt>Ce que voient les intermédiaires</dt>
+      <dd>L’émetteur voit l’identité admise et ses demandes. Le gardien chargé des lots voit ce qu’il reçoit et à quel moment. Les relais voient les événements publics, les enveloppes chiffrées et les métadonnées réseau. Le service d’envoi connaît les adresses et les liens privés.</dd>
+    </dl>
+    <h2 id="limits">Limites à préciser</h2>
+    <p>Le système repose sur un organisateur par questionnaire et sur la disponibilité des relais. Ceux-ci peuvent retarder, limiter ou perdre des événements. Sauvegardez les clés et les données locales de façon chiffrée. Une perte de données peut empêcher la reprise.</p>
+    <p>Le vote à l’aveugle ne protège pas contre la coercition, un appareil compromis ou le rapprochement des horaires, surtout dans un petit groupe. Vérifiez la liste d’admission et le nombre de justificatifs séparément. Ce prototype n’est pas certifié pour des élections officielles.</p>
+    <h2 id="try-next">Pour aller plus loin</h2>
+    <p>Refaites la <a href="./demo.html">démonstration</a> en inversant les rôles. Simulez la perte d’un accusé puis comparez la mise en file et la publication. Consultez ensuite le tutoriel complet.</p>
+    <footer>
+      <nav aria-label="Autres guides">
+      <a href="./project-explainer.fr.html">Comment fonctionne le vote vérifiable</a>
+      <a href="./voting-workflow.fr.html">Étapes du vote et tutoriels</a>
+      <a href="./technical-details.fr.html">Protocole et détails techniques</a>
+      </nav>
+    </footer>
+  </main>
+</body>
+</html>
