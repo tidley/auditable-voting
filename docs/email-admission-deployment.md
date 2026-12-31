@@ -8,6 +8,8 @@ issuance and troubleshooting.
 The shorter coordinator runbook is [otp-delivery.md](otp-delivery.md), including
 the Strato-specific settings.
 
+[Review a file and select a sender](otp-delivery.md#sending-an-exported-bundle-from-a-hosted-page) shows both states with sample recipients.
+
 ## What the feature does
 
 The coordinator imports a resident roster, generates the same ten-digit,
@@ -218,7 +220,7 @@ Expected:
 6. Select **Generate admission codes**.
 7. Review masked codes. **Reveal** and **Copy** are deliberate per-resident
    actions.
-8. Choose **SMTP mailbox** as the sender.
+8. Choose **SMTP mailbox** or **SMTP2GO (temporary)** when configured. The initial **-** does not send anything.
 9. Select **Send emails**.
 10. Watch the **Delivery** column. It reports sent, skipped, failed or
     not-attempted states.

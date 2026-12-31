@@ -98,6 +98,8 @@ both issuer and ballot worker, that operator has both roles' visibility.
    not use automatic expected-count completion; the organiser controls closure.
 10. Ask an Observer to verify the result independently.
 
+![The organiser adds a required question about a shared herb bed.](../web/public/images/screenshots/prepare.png)
+
 ### Paper ballots
 
 ```mermaid
@@ -128,6 +130,10 @@ flowchart LR
 6. After release, check the public response and final result in Observer.
    **Ballot details** in Settings helps diagnose request or receipt problems.
 
+| Select an answer | Save the reference |
+| --- | --- |
+| ![The voter selects Yes and checks the answer before submitting.](../web/public/images/screenshots/ballot.png) | ![Keep the short code or three words to find the submission later.](../web/public/images/screenshots/reference.png) |
+
 ## 6. Observer tutorial
 
 1. In **Observer**, find the questionnaire by ID or organiser. Open **Submitted Votes** and filter by the short code or the three words from **Vote reference**. For private batches, wait for release before looking for the public record. **3/3 accepted (100%)** means all three responses seen here passed verification. A provisional answer is a live update. It adds no fourth vote. Views can differ while relays catch up.
@@ -142,6 +148,8 @@ flowchart LR
    public records; this is a technical audit task, not a control in Observer.
 5. Recompute the tally and compare it with the final result. Report missing or
    inconsistent evidence; a receipt alone is not public proof of inclusion.
+
+![Observer shows one accepted response and no provisional answers.](../web/public/images/screenshots/observer.png)
 
 ## 7. Admission and issuance sequence
 

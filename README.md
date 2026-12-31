@@ -20,6 +20,20 @@ The active product is the client in `web/` plus the optional audit proxy in `wor
 
 The practical target is small-organisation and controlled-pilot voting, not high-stakes public elections. Before raising the stakes, define the threat model for the specific electorate, publish the operating procedure, and rehearse recovery, recount, dispute, and fallback paths. Remote browser voting cannot fully solve voter-device compromise or coercion by someone watching the voter; it can only reduce those risks with clear scope, receipt design, re-voting/spoil policy, and non-digital fallback.
 
+## A practice vote
+
+In this example the organiser asks whether to add a shared herb bed to a community garden. The residents and votes are fictional.
+
+| [Prepare the question](docs/voting-workflow.md#4-organiser-tutorial) | [Review invitations](docs/otp-delivery.md#sending-an-exported-bundle-from-a-hosted-page) |
+| --- | --- |
+| ![The organiser adds a required question about a shared herb bed.](web/public/images/screenshots/prepare.png) | ![Review the recipients. Sending stays disabled until you choose a sender.](web/public/images/screenshots/invitations.png) |
+
+| Choose an answer on a phone | Keep either lookup key | Check the count in Observer |
+| --- | --- | --- |
+| ![The voter selects Yes and checks the answer before submitting.](web/public/images/screenshots/ballot.png) | ![Keep the short code or three words to find the submission later.](web/public/images/screenshots/reference.png) | ![Observer shows one accepted response and no provisional answers.](web/public/images/screenshots/observer.png) |
+
+[View the walkthrough and full-size screenshots](docs/demo-guide.md#step-1-prepare-and-open-a-questionnaire)
+
 ## Features
 
 - Browser voter, organiser, and observer flows.
@@ -48,8 +62,9 @@ The practical target is small-organisation and controlled-pilot voting, not high
 - Observer-local `nsec` entry for decrypting encrypted response details when the organiser key is deliberately supplied.
 - Optional audit proxy that can issue credentials, verify submissions, publish decisions, close completed questionnaires, and publish result summaries.
 - The public explainer, voting workflow, demo walkthrough and technical guide are available in English, French and Tamil. Use the language menu on any guide.
-- Use **Copy email** beside a resident to paste a private voting link into a single message. Check the recipient before sending. Copying leaves delivery status unchanged, so avoid sending the same batch again. Narrow screens show labelled fields. To use a local mailbox from a hosted round, export the codes and import that file in the local organiser on the computer running the sender. Leave Relay URL blank and check the original public voter link. Keep the original issuer running. Under **Email languages**, the organiser’s language is selected by default. Choose any combination of English, French and Tamil or **Select all**. Each person gets one message. The first selected language sets the subject. Choose languages on the device you send or copy from. Importing an invitation file opens the recipient list with its existing codes. Email sender starts at “-”. Choose a sender such as SMTP2GO (temporary) where available, or use Copy email for one person. Open the private email link and choose **Request ballot**. The link already contains the code. Keep it private. If you refresh before requesting, reopen the link from your email. For paper or an older email, enter the ten digits and select **Use admission code**.
-- Coordinator **resident email admission**: import or directly edit a resident roster, review the prefilled 24-hour expiry, and generate the same ten-digit, single-use admission codes for email delivery. One **Import** action accepts either roster contacts or redacted sender results; **Export** produces the resident CSV before generation. **Export codes** downloads the private email bundle afterwards. Codes are masked by default with deliberate per-resident reveal/copy controls, and identity fields lock after generation. A loopback-only coordinator companion (`npm --prefix web run email:sender`) serves the local app and adds **Send emails**, delivering one recipient-specific message through SMTP or cashu.email while keeping credentials in the companion process. The separate `scripts/otp-send-email.mjs` CLI remains as a dry-run/export fallback. The sender never substitutes a new OTP, carries no SMTP/cashu credentials in the browser bundle, and resumes with a redacted questionnaire-scoped ledger and results CSV. Only opaque admission hashes enter the issuer configuration; plaintext contact details/codes never enter public Nostr events or anonymous ballots. Reloading discards the plaintext batch, so export before leaving and do not generate replacements that would leave earlier admissions active. Email provider deliverability still needs deployment-specific manual verification; paper/manual distribution remains the fallback. See [the coordinator runbook](docs/otp-delivery.md), [email admission deployment and use](docs/email-admission-deployment.md), and the [authenticated email relay](docs/email-relay.md) for sending from a hosted origin.
+- **Voters → Resident email admission** generates private links with single-use codes. Export before reloading. If you import that file later, the [review screen](docs/otp-delivery.md#sending-an-exported-bundle-from-a-hosted-page) reuses those codes.
+- Choose English, French, Tamil or any combination. Each recipient gets one message. The sender starts at **-** each time. Choose a configured sender or use **Copy email** for one recipient. Manual copying leaves the delivery log unchanged.
+- A local companion or [authenticated relay](docs/email-relay.md) keeps email credentials outside the browser. Shared SMTP2GO requires a configured relay. See the [deployment guide](docs/email-admission-deployment.md) for provider setup and privacy limits.
 - Static deployment to GitHub Pages or nsite.
 
 Voters and observers can change language beside the menu. Observer always offers English, French and Tamil. Untranslated questions and options stay in English. Voters see English and the translations available for their round. The selected language also applies to admission instructions, vote references, Observer filters, results tables and built-in Yes and No answers. Lookup codes and words stay the same in every language. Organiser-written text falls back to English when a translation is missing. Paper ballots and some diagnostics remain in English.
@@ -58,7 +73,7 @@ The interface ships in a bright light theme by default and also offers a calm da
 
 Dropdowns and their option colours follow the selected theme in both app and demo. Native popup chrome and selection highlights remain browser/platform controlled. Follow-up answer choices use themed controls with visible keyboard focus and a native forced-colour fallback. Results cards, the results overview and submitted-answer details use matching **Q1, Q1-A, Q2, Q2-A** labels; filtering does not renumber questions.
 
-The app and sandbox share `web/public/app-theme.css` and the bundled Plus Jakarta Sans fonts. Demo screens use the application's palette, typography and control styling. Guidance is limited to a short next-step hint; detailed explanations are under **Help for this step**. The standalone demo does not import live app runtimes.
+The app and sandbox share `web/public/app-theme.css` and the bundled Plus Jakarta Sans and Noto Sans Tamil fonts. Demo screens use the application's palette, typography and control styling. Guidance is limited to a short next-step hint; detailed explanations are under **Help for this step**. The standalone demo does not import live app runtimes.
 
 In the sandbox, edit the pre-filled title and question wording or use **Add question** for extra required Yes/No questions before **Go Live**. Added questions carry through voting, released records and results. Reset/reload restores the sample; nothing is published or saved.
 
@@ -104,7 +119,7 @@ Build the static site:
 npm --prefix web run build
 ```
 
-Run the local coordinator email sender (builds the app, serves it only on loopback and enables in-UI **Send emails**):
+Run the local coordinator email sender (builds the app, serves it on loopback and offers configured email senders):
 
 ```bash
 npm --prefix web run email:sender

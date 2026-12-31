@@ -1,5 +1,7 @@
 # How auditable voting works
 
+[Follow a practice vote in screenshots](demo-guide.md#step-1-prepare-and-open-a-questionnaire)
+
 Anonymous voting with public verification, using blind credentials and Nostr relays.
 
 Start with the canonical [voting workflow and role tutorials](./voting-workflow.md) for the shipped flowchart, milestones, privacy boundaries and recovery sequences. For a rehearsal, use the [offline demo guide](./demo-guide.md). Start demo opens an isolated sandbox; ordinary app publishing is separate and real.

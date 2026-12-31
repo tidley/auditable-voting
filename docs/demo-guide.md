@@ -140,11 +140,19 @@ Choose **Go Live** at the bottom of **Prepare** to publish, open voting and move
 
 For **Browser only**, keep the organiser tab open and online. To delegate issuance, use **Guardian → Copy quick start** on a trusted machine. Keep the command private and leave Guardian running.
 
+![The organiser adds a required question about a shared herb bed.](../web/public/images/screenshots/prepare.png)
+
 ## Step 2. Share the invite
 
 Once the issuer is ready, open **Voters → General invite** and share the link or QR code. Check **Voters → Participants** for access requests. **Ballot received** means the voter has their credentials. This list does not show how anyone voted.
 
 For email access, open **Voters → Resident email admission**. Import a contact CSV or choose **Add row**. Check the 24-hour expiry, then choose **Generate admission codes**. Use **Send emails** with a configured sender or **Export codes** to save the private bundle before reloading. Codes remain valid after a reload. Use **Copy email** beside a resident to paste a private voting link into a single message. Check the recipient before sending. Copying leaves delivery status unchanged, so avoid sending the same batch again. Narrow screens show labelled fields. To use a local mailbox from a hosted round, export the codes and import that file in the local organiser on the computer running the sender. Leave Relay URL blank and check the original public voter link. Keep the original issuer running. Under **Email languages**, the organiser’s language is selected by default. Choose any combination of English, French and Tamil or **Select all**. Each person gets one message. The first selected language sets the subject. Choose languages on the device you send or copy from. Importing an invitation file opens the recipient list with its existing codes. Email sender starts at “-”. Choose a sender such as SMTP2GO (temporary) where available, or use Copy email for one person.
+
+![Review the recipients. Sending stays disabled until you choose a sender.](../web/public/images/screenshots/invitations.png)
+
+The example below uses a configured local test sender. The public site needs a separate HTTPS relay for shared sending.
+
+![A configured SMTP2GO test account is selected. Each person gets one message in the three selected languages.](../web/public/images/screenshots/sender.png)
 
 ## Step 3. Join as a voter
 
@@ -160,11 +168,17 @@ Answer the required questions and choose **Submit**. Once submitted, your answer
 
 If you see **Ballot delivery unconfirmed**, use **Retry submission** in the same browser with the same identity. This resends the saved ballot. Keep your original admission code and browser data private.
 
+| Before submission | After submission |
+| --- | --- |
+| ![The voter selects Yes and checks the answer before submitting.](../web/public/images/screenshots/ballot.png) | ![Keep the short code or three words to find the submission later.](../web/public/images/screenshots/reference.png) |
+
 ## Step 5. Check the public record
 
 In **Observer**, find the questionnaire by ID or organiser. Open **Submitted Votes** and filter by the short code or the three words from **Vote reference**. For private batches, wait for release before looking for the public record.
 
 **3/3 accepted (100%)** means all three responses seen here passed verification. A provisional answer is a live update. It adds no fourth vote. Views can differ while relays catch up.
+
+![Observer shows one accepted response and no provisional answers.](../web/public/images/screenshots/observer.png)
 
 ## Step 6. Publish and verify the result
 

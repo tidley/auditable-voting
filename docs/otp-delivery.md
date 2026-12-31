@@ -11,7 +11,7 @@ flow uses a loopback-only local companion:
 
 1. Start it with `npm --prefix web run email:sender`.
 2. Open the local coordinator URL it prints.
-3. Use **Send emails** in **Resident email admission**.
+3. In **Resident email admission**, select a sender and choose **Send emails**.
 
 The companion serves the app and sender API on the same `127.0.0.1` origin.
 SMTP or cashu.email credentials remain in the companion process. The public
@@ -331,7 +331,10 @@ code. Protect the entire link, including in mail archives and clipboard history.
 
 ## Delivery readiness
 
-The admission panel blocks **Send emails** when:
+The admission panel keeps **Send emails** disabled in these cases.
+
+- No sender is selected, the sender lacks the requested languages or the batch exceeds its limit.
+- A remote sender needs an organiser signer.
 
 - Guardian mode has no active delegation;
 - the Guardian has no fresh heartbeat;
@@ -364,13 +367,24 @@ says so explicitly; use Browser only or a local nsec for that round.
 
 ## Sending an exported bundle from a hosted page
 
-The GitHub Pages build cannot reach the loopback companion. If codes were
-generated there, select **Export codes** to save the bundle before reloading, then open the local
-coordinator origin and **Import** that bundle. The table enters delivery-only
-mode: the codes are already registered, so sending does not create replacement
-codes. Do not generate another batch for the same roster.
+On the hosted organiser page, choose **Export codes** before reloading.
+Keep Guardian or the original organiser tab running. On the computer running
+the local companion, open its organiser page and import the file.
 
-The bundle import is only for delivery. It does not register admissions.
+![Review the recipients. Sending stays disabled until you choose a sender.](../web/public/images/screenshots/invitations.png)
+
+**Change file** opens the file picker and resets the sender when a new file loads.
+**File and voter link** shows the original questionnaire URL and lets you export
+the bundle again. The registered codes stay valid until use, expiry or revocation.
+Do not generate another batch for the same people.
+
+Select the languages and choose **Email sender**. This example shows a configured
+local test account. Check the recipient list before choosing **Send emails**.
+
+![A configured SMTP2GO test account is selected. Each person gets one message in the three selected languages.](../web/public/images/screenshots/sender.png)
+
+For one person, **Copy email** works without a sender. Paste into a private
+message to that person only. Manual delivery is absent from the sender ledger.
 
 ## CLI fallback
 
