@@ -15573,7 +15573,7 @@ body.demo-page .demo-workspace {
   justify-content: start;
   font-size: .9rem;
   font-weight: 650;
-  color: var(--simple-teal);
+  color: var(--success-text-bright);
 }
 
 .invitation-title h4 {
@@ -15586,9 +15586,12 @@ body.demo-page .demo-workspace {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 18rem;
-  overflow: auto;
   border-top: 1px solid var(--simple-border);
+}
+
+.invitation-recipients:has(li:nth-child(3)) {
+  max-height: 22rem;
+  overflow: auto;
 }
 
 .invitation-recipients .resident-email-row {
@@ -15620,8 +15623,8 @@ body.demo-page .demo-workspace {
 }
 
 .invitation-check svg { margin-top: 2px; }
-.invitation-ok { color: var(--success-text); }
-.invitation-problem { color: var(--error-text); }
+.invitation-ok { color: var(--success-text-bright); }
+.invitation-problem { color: var(--danger-text); }
 .invitation-review > button { justify-self: start; }
 .invitation-details.simple-organiser-disclosure { padding-bottom: 0; }
 .invitation-details button { margin-bottom: 8px; }
