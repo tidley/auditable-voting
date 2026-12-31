@@ -102,6 +102,19 @@ test('organiser footer fits when the draft fits, and stays reachable on short sc
   await expect(toggle).toBeInViewport({ ratio: 1 });
 });
 
+test("Tamil organiser actions fit the narrow Voters panel", async ({ page }) => {
+  await installNostrRelay(page, new InMemoryNostrRelay());
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto("/dashboard.html?role=coordinator&lang=ta");
+  await page.locator(".simple-coordinator-sidebar-tabs button").nth(2).click();
+  const add = page.locator(".simple-admitted-voters-heading button").first();
+  await expect(add).toHaveText("வாக்காளர்களைச் சேர்");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await add.scrollIntoViewIfNeeded();
+  await expect(add).toBeInViewport({ ratio: 1 });
+  expect(await add.evaluate(node => node.getBoundingClientRect().right <= innerWidth)).toBe(true);
+});
+
 for (const role of ["voter", "auditor"]) {
   test(role + " controls fit beside the menu on small screens", async ({ page }) => {
     await installNostrRelay(page, new InMemoryNostrRelay());

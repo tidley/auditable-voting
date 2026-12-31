@@ -3842,6 +3842,11 @@ code {
 }
 .simple-organiser-preview-tools { margin-top: 24px; }
 .simple-coordinator-page [hidden] { display: none !important; }
+.simple-coordinator-page > .simple-voter-tab-panel {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
 .simple-coordinator-page > .simple-voter-tab-panel:focus { outline: none; }
 
 .simple-questionnaire-editor-section {
@@ -7378,7 +7383,18 @@ input.simple-paper-code-character {
 }
 
 .simple-session-invites .simple-collapsible-header {
+  flex-wrap: wrap;
   margin-bottom: 12px;
+}
+
+.simple-session-invites .simple-collapsible-header-action,
+.simple-session-invites .simple-admitted-voters-heading {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.simple-session-invites .simple-admitted-voter-count-header {
+  white-space: normal;
 }
 
 .simple-session-invites .simple-collapsible-body {
@@ -15387,9 +15403,12 @@ body.demo-page .demo-workspace {
   flex-shrink: 0;
 }
 
+.simple-app-shell-coordinator .simple-help-theme {
+  padding: 8px 16px;
+}
+
 /* Sun/moon control shared by every entrypoint, beside How it works. */
 .simple-theme-toggle {
-  scroll-margin-block: 8px;
   position: static;
   flex-shrink: 0;
   display: inline-flex;
