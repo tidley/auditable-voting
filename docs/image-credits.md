@@ -1,5 +1,10 @@
 # Instance imagery
 
+The six PNGs in `web/public/images/screenshots/` show the bundled app in a
+synthetic community garden rehearsal. They use fictional residents, a simulated
+email transport and an in-memory relay. No real ballot, credential, mailbox
+or private voting link appears in the captures.
+
 | File | Role |
 | --- | --- |
 | `auroville-symbol.svg` | Favicon source, referenced as `rel="icon" type="image/svg+xml"` |

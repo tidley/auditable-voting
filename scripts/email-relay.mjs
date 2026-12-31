@@ -22,7 +22,7 @@ import { createOpenBaoSmtpEnvProvider, openBaoConfigured } from "./openbao-smtp.
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(resolve(__dirname, "../web/package.json"));
 const { verifyEvent } = require("nostr-tools/pure");
-const { decode: decodeNip19 } = require("nostr-tools/nip19");
+const { decode: decodeNip19, npubEncode } = require("nostr-tools/nip19");
 
 const SERVICE_NAME = "auditable-voting-email-relay";
 const DEFAULT_HOST = "127.0.0.1";
@@ -239,11 +239,11 @@ function createRateLimiter(stateDir, options) {
     const state = readState();
     const entry = prune(state[coordinator], now);
     if (entry.batches.length >= options.maxBatchesPerHour) {
-      throw httpError(429, `This coordinator has reached the hourly batch limit (${options.maxBatchesPerHour}).`, "rate_limited");
+      throw httpError(429, `The sender has reached the hourly batch limit (${options.maxBatchesPerHour}).`, "rate_limited");
     }
     const recipientsToday = entry.recipients.reduce((total, item) => total + (Number(item.count) || 0), 0);
     if (recipientsToday + recipientCount > options.maxRecipientsPerDay) {
-      throw httpError(429, `This coordinator has reached the daily recipient limit (${options.maxRecipientsPerDay}).`, "rate_limited");
+      throw httpError(429, `The sender has reached the daily recipient limit (${options.maxRecipientsPerDay}).`, "rate_limited");
     }
     return { state, entry, now };
   }
@@ -259,22 +259,53 @@ function createRateLimiter(stateDir, options) {
   return { check, record };
 }
 
+// Shared test accounts accept any organiser, but only for their own voting
+// links on the configured site. The CSV parser requires one URL for all rows.
+function validateSharedInvitations(rows, site, coordinator, electionId) {
+  const link = new URL(rows[0].voteUrl);
+  const params = link.searchParams;
+  const expected = new Map([
+    ["role", "voter"], ["q", electionId], ["coordinator", npubEncode(coordinator)],
+    ["admission", "code"], ["request_ballot", "1"],
+  ]);
+  const validParams = [...params].every(([key, value]) => key === "relay"
+    ? /^wss:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[a-z0-9_/-]*)?$/i.test(value)
+    : expected.get(key) === value && params.getAll(key).length === 1);
+  if (!validParams || !params.has("role") || !params.has("coordinator") ||
+      link.hash || link.username || link.password || link.origin !== site.origin ||
+      link.pathname !== site.pathname || link.href.length > 4096) {
+    throw httpError(403, "Use the organiser account and voter site that created these invitations.", "invalid_voter_link");
+  }
+  const addresses = new Set();
+  for (const { email } of rows) {
+    if (!/^[a-z0-9_%+.'-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email) || addresses.has(email.toLowerCase())) {
+      throw httpError(400, "Use one distinct mailbox per invitation.", "invalid_recipient");
+    }
+    addresses.add(email.toLowerCase());
+  }
+}
+
 export function createEmailRelayServer(options = {}) {
   const env = options.env ?? process.env;
   const stateDir = resolve(options.stateDir ?? env.RELAY_STATE_DIR ?? resolve(__dirname, "../.email-relay-state"));
   const allowedCoordinators = options.allowedCoordinators
     ?? parseCoordinatorList(env.RELAY_ALLOWED_COORDINATORS);
+  const site = env.RELAY_TEMPORARY_VOTER_URL ? new URL(env.RELAY_TEMPORARY_VOTER_URL) : null;
+  if (site && (allowedCoordinators.size || site.protocol !== "https:" || site.username || site.password ||
+      site.search || site.hash || !/(^|\.)smtp2go\.com$/i.test(env.SMTP_HOST?.trim()))) {
+    throw new Error("Temporary mode needs an HTTPS voter page, an SMTP2GO host and a separate relay without a coordinator list.");
+  }
   const allowedElections = options.allowedElections
     ?? new Set(envList(env.RELAY_ALLOWED_ELECTIONS));
   const allowedOrigins = new Set(options.allowedOrigins
     ?? envList(env.RELAY_ALLOWED_ORIGINS, DEFAULT_ALLOWED_ORIGINS));
   const publicUrl = options.publicUrl ?? env.RELAY_PUBLIC_URL ?? "";
   const maxRecipients = options.maxRecipients
-    ?? parsePositiveInt(env.RELAY_MAX_RECIPIENTS, DEFAULT_MAX_RECIPIENTS, "RELAY_MAX_RECIPIENTS");
+    ?? parsePositiveInt(env.RELAY_MAX_RECIPIENTS, site ? 10 : DEFAULT_MAX_RECIPIENTS, "RELAY_MAX_RECIPIENTS");
   const maxRecipientsPerDay = options.maxRecipientsPerDay
-    ?? parsePositiveInt(env.RELAY_MAX_RECIPIENTS_PER_DAY, DEFAULT_MAX_RECIPIENTS_PER_DAY, "RELAY_MAX_RECIPIENTS_PER_DAY");
+    ?? parsePositiveInt(env.RELAY_MAX_RECIPIENTS_PER_DAY, site ? 30 : DEFAULT_MAX_RECIPIENTS_PER_DAY, "RELAY_MAX_RECIPIENTS_PER_DAY");
   const maxBatchesPerHour = options.maxBatchesPerHour
-    ?? parsePositiveInt(env.RELAY_MAX_BATCHES_PER_HOUR, DEFAULT_MAX_BATCHES_PER_HOUR, "RELAY_MAX_BATCHES_PER_HOUR");
+    ?? parsePositiveInt(env.RELAY_MAX_BATCHES_PER_HOUR, site ? 6 : DEFAULT_MAX_BATCHES_PER_HOUR, "RELAY_MAX_BATCHES_PER_HOUR");
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const clockSkewSeconds = options.clockSkewSeconds ?? DEFAULT_CLOCK_SKEW_SECONDS;
   const replayTtlSeconds = options.replayTtlSeconds ?? DEFAULT_REPLAY_TTL_SECONDS;
@@ -285,11 +316,6 @@ export function createEmailRelayServer(options = {}) {
   const inFlight = new Set();
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const rateLimiter = createRateLimiter(stateDir, { now, maxBatchesPerHour, maxRecipientsPerDay });
-
-  if (allowedCoordinators.size === 0) {
-    // Fail closed. The CLI also checks this eagerly.
-    allowedCoordinators.add("0".repeat(64));
-  }
 
   function pruneReplay() {
     const current = now();
@@ -344,6 +370,7 @@ export function createEmailRelayServer(options = {}) {
           emailLanguages,
           transports: configuredRelayTransports(env),
           maxRecipients,
+          ...(site && { smtp2go: true }),
           auth: "nip98",
         }, origin);
         return;
@@ -363,7 +390,7 @@ export function createEmailRelayServer(options = {}) {
         clockSkewSeconds,
         publicUrlFor: (request) => publicUrlForRequest(request, publicUrl),
       });
-      if (!allowedCoordinators.has(auth.coordinator)) {
+      if (!site && !allowedCoordinators.has(auth.coordinator)) {
         throw httpError(403, "This coordinator is not allowed to use the relay.", "coordinator_not_allowed");
       }
       let body;
@@ -395,23 +422,27 @@ export function createEmailRelayServer(options = {}) {
       if (voteElectionId !== electionId) {
         throw httpError(400, "The bundle vote_url does not match the election ID.", "election_mismatch");
       }
-      if (inFlight.has(electionId)) {
+      if (site) validateSharedInvitations(parsed.rows, site, auth.coordinator, electionId);
+      const batchKey = site ? auth.coordinator + "/" + electionId : electionId;
+      if (inFlight.has(batchKey)) {
         throw httpError(409, "Another batch for this election is already in flight.", "batch_in_flight");
       }
+      const quota = site ? "shared" : auth.coordinator;
+      const checked = rateLimiter.check(quota, parsed.rows.length);
       rememberReplay(auth.eventId);
-      const checked = rateLimiter.check(auth.coordinator, parsed.rows.length);
-      rateLimiter.record(auth.coordinator, parsed.rows.length, checked);
-      inFlight.add(electionId);
+      rateLimiter.record(quota, parsed.rows.length, checked);
+      inFlight.add(batchKey);
       const startedAt = Date.now();
       try {
         mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-        const electionDir = join(stateDir, "elections", electionId);
+        const electionDir = join(stateDir, "elections", batchKey);
         mkdirSync(electionDir, { recursive: true, mode: 0o700 });
         const batchId = `${Date.now()}-${process.pid}`;
         const smtpEnv = await smtpEnvProvider();
         const result = await execute({
           transport: "smtp",
           csvText: body.bundleCsv,
+          fixedInvitation: Boolean(site),
           languages: body.languages,
           ledger: join(electionDir, "send-ledger.json"),
           results: join(electionDir, `results-${batchId}.csv`),
@@ -439,7 +470,7 @@ export function createEmailRelayServer(options = {}) {
           results: result.results,
         }, origin);
       } finally {
-        inFlight.delete(electionId);
+        inFlight.delete(batchKey);
       }
     } catch (error) {
       const status = Number.isInteger(error?.httpStatus)
@@ -472,7 +503,8 @@ Environment:
   RELAY_HOST                       Bind address (default 127.0.0.1)
   RELAY_PORT                       Port (default 4320)
   RELAY_PUBLIC_URL                 Public origin, e.g. https://mail.example.org
-  RELAY_ALLOWED_COORDINATORS       Comma-separated npub or hex keys (required)
+  RELAY_ALLOWED_COORDINATORS       Comma-separated npub or hex keys (normal mode)
+  RELAY_TEMPORARY_VOTER_URL        Opt in to shared SMTP2GO for one HTTPS voter site
   RELAY_ALLOWED_ELECTIONS          Optional comma-separated election IDs
   RELAY_ALLOWED_ORIGINS            Comma-separated browser origins
   RELAY_STATE_DIR                  Ledger/rate-limit directory
@@ -494,7 +526,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const host = env.RELAY_HOST || DEFAULT_HOST;
   const port = parsePort(env.RELAY_PORT);
   const allowedCoordinators = parseCoordinatorList(env.RELAY_ALLOWED_COORDINATORS);
-  if (allowedCoordinators.size === 0) {
+  if (!env.RELAY_TEMPORARY_VOTER_URL && allowedCoordinators.size === 0) {
     console.error("RELAY_ALLOWED_COORDINATORS must list at least one coordinator npub or hex key.");
     process.exit(1);
   }
@@ -506,7 +538,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   server.listen(port, host, () => {
     console.log(`${SERVICE_NAME} listening on http://${host}:${port}`);
     console.log(`State directory: ${stateDir}`);
-    console.log(`Coordinators: ${allowedCoordinators.size}; transports: ${configuredRelayTransports(env).join(",") || "none"}`);
+    console.log(`Coordinators: ${env.RELAY_TEMPORARY_VOTER_URL ? "any (temporary)" : allowedCoordinators.size}; transports: ${configuredRelayTransports(env).join(",") || "none"}`);
     console.log("Requires NIP-98 authorization; credentials stay in this process environment.");
   });
   const shutdown = () => server.close(() => process.exit(0));

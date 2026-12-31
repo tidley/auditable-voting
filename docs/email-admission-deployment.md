@@ -8,6 +8,8 @@ issuance and troubleshooting.
 The shorter coordinator runbook is [otp-delivery.md](otp-delivery.md), including
 the Strato-specific settings.
 
+[Review a file and select a sender](otp-delivery.md#sending-an-exported-bundle-from-a-hosted-page) shows both states with sample recipients.
+
 ## What the feature does
 
 The coordinator imports a resident roster, generates the same ten-digit,
@@ -19,7 +21,7 @@ Each message contains:
 - The questionnaire title, a private voting link and its UTC expiry
 - Instructions to request a ballot and keep the link private
 
-Use **Copy email** beside a resident to paste a private voting link into a single message. Check the recipient before sending. Copying leaves delivery status unchanged, so avoid sending the same batch again. Narrow screens show labelled fields. To use a local mailbox from a hosted round, export the codes and import that file in the local organiser on the computer running the sender. Leave Relay URL blank and check the original public voter link. Keep the original issuer running. Under **Email languages**, the organiser’s language is selected by default. Choose any combination of English, French and Tamil or **Select all**. Each person gets one message. The first selected language sets the subject. Choose languages on the device you send or copy from.
+Use **Copy email** beside a resident to paste a private voting link into a single message. Check the recipient before sending. Copying leaves delivery status unchanged, so avoid sending the same batch again. Narrow screens show labelled fields. To use a local mailbox from a hosted round, export the codes and import that file in the local organiser on the computer running the sender. Leave Relay URL blank and check the original public voter link. Keep the original issuer running. Under **Email languages**, the organiser’s language is selected by default. Choose any combination of English, French and Tamil or **Select all**. Each person gets one message. The first selected language sets the subject. Choose languages on the device you send or copy from. Importing an invitation file opens the recipient list with its existing codes. Email sender starts at “-”. Choose a sender such as SMTP2GO (temporary) where available, or use Copy email for one person.
 
 The exported voter URL stays public. The sender adds the admission code only
 to the private message, in the URL fragment after `#`. The browser removes
@@ -218,7 +220,7 @@ Expected:
 6. Select **Generate admission codes**.
 7. Review masked codes. **Reveal** and **Copy** are deliberate per-resident
    actions.
-8. Choose **SMTP mailbox** as the sender.
+8. Choose **SMTP mailbox** or **SMTP2GO (temporary)** when configured. The initial **-** does not send anything.
 9. Select **Send emails**.
 10. Watch the **Delivery** column. It reports sent, skipped, failed or
     not-attempted states.

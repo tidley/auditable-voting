@@ -1,0 +1,9 @@
+/* Tamil subset from @fontsource-variable/noto-sans-tamil 6.0.1, SIL OFL 1.1. */
+@font-face {
+  font-family: "Noto Sans Tamil";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./NotoSansTamil.woff2") format("woff2");
+  unicode-range: U+0B80-0BFF, U+200C-200D, U+20B9;
+}

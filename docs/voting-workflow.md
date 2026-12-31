@@ -84,7 +84,7 @@ both issuer and ballot worker, that operator has both roles' visibility.
    Give each voter only their own pages. Share the voting link if no QR appears.
    The issuer keeps an election/code hash and lifecycle metadata, not the
    roster. Older hashes also use the master-list number.
-6. For the local sender, run `npm --prefix web run email:sender` and open its local URL. For email access, open **Voters → Resident email admission**. Import a contact CSV or choose **Add row**. Check the 24-hour expiry, then choose **Generate admission codes**. Use **Send emails** with a configured sender or **Export codes** to save the private bundle before reloading. Codes remain valid after a reload. Use **Copy email** beside a resident to paste a private voting link into a single message. Check the recipient before sending. Copying leaves delivery status unchanged, so avoid sending the same batch again. Narrow screens show labelled fields. To use a local mailbox from a hosted round, export the codes and import that file in the local organiser on the computer running the sender. Leave Relay URL blank and check the original public voter link. Keep the original issuer running. Under **Email languages**, the organiser’s language is selected by default. Choose any combination of English, French and Tamil or **Select all**. Each person gets one message. The first selected language sets the subject. Choose languages on the device you send or copy from. **Export** before generation saves contacts only. The companion sends one message per resident via SMTP or cashu.email. The mail provider can see each recipient’s code. See [the email runbook](otp-delivery.md).
+6. For the local sender, run `npm --prefix web run email:sender` and open its local URL. For email access, open **Voters → Resident email admission**. Import a contact CSV or choose **Add row**. Check the 24-hour expiry, then choose **Generate admission codes**. Use **Send emails** with a configured sender or **Export codes** to save the private bundle before reloading. Codes remain valid after a reload. Use **Copy email** beside a resident to paste a private voting link into a single message. Check the recipient before sending. Copying leaves delivery status unchanged, so avoid sending the same batch again. Narrow screens show labelled fields. To use a local mailbox from a hosted round, export the codes and import that file in the local organiser on the computer running the sender. Leave Relay URL blank and check the original public voter link. Keep the original issuer running. Under **Email languages**, the organiser’s language is selected by default. Choose any combination of English, French and Tamil or **Select all**. Each person gets one message. The first selected language sets the subject. Choose languages on the device you send or copy from. Importing an invitation file opens the recipient list with its existing codes. Email sender starts at “-”. Choose a sender such as SMTP2GO (temporary) where available, or use Copy email for one person. **Export** before generation saves contacts only. The companion sends one message per resident via SMTP or cashu.email. The mail provider can see each recipient’s code. See [the email runbook](otp-delivery.md).
 7. Do not generate another paper or email batch for the same roster after
    reload: with hash-only storage the app cannot find and revoke the earlier
    codes. Both may remain usable. Duplicate checks cover the open batch only.
@@ -97,6 +97,8 @@ both issuer and ballot worker, that operator has both roles' visibility.
 9. After any final private batch has been released, open **Results → Close & Publish** in Organiser and select **Confirm and publish**. If voting has already closed, choose **Publish results**. Paper/email-admission rounds do
    not use automatic expected-count completion; the organiser controls closure.
 10. Ask an Observer to verify the result independently.
+
+![The organiser adds a required question about a shared herb bed.](../web/public/images/screenshots/prepare.png)
 
 ### Paper ballots
 
@@ -128,6 +130,10 @@ flowchart LR
 6. After release, check the public response and final result in Observer.
    **Ballot details** in Settings helps diagnose request or receipt problems.
 
+| Select an answer | Save the reference |
+| --- | --- |
+| ![The voter selects Yes and checks the answer before submitting.](../web/public/images/screenshots/ballot.png) | ![Keep the short code or three words to find the submission later.](../web/public/images/screenshots/reference.png) |
+
 ## 6. Observer tutorial
 
 1. In **Observer**, find the questionnaire by ID or organiser. Open **Submitted Votes** and filter by the short code or the three words from **Vote reference**. For private batches, wait for release before looking for the public record. **3/3 accepted (100%)** means all three responses seen here passed verification. A provisional answer is a live update. It adds no fourth vote. Views can differ while relays catch up.
@@ -142,6 +148,8 @@ flowchart LR
    public records; this is a technical audit task, not a control in Observer.
 5. Recompute the tally and compare it with the final result. Report missing or
    inconsistent evidence; a receipt alone is not public proof of inclusion.
+
+![Observer shows one accepted response and no provisional answers.](../web/public/images/screenshots/observer.png)
 
 ## 7. Admission and issuance sequence
 

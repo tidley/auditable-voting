@@ -87,6 +87,7 @@ async function generateAdmissionCode(page: Page) {
   await expect(page.getByLabel(`Code for resident ${MASTER}`, { exact: true })).toBeVisible();
   await page.getByLabel("This is a same-machine test").check();
   await expect(page.getByRole("status", { name: "Delivery readiness" })).toContainText("Browser only");
+  await page.getByLabel("Email sender", { exact: true }).selectOption("smtp");
   await expect(page.getByRole("status", { name: "Delivery readiness" })).toContainText("Ready");
 }
 

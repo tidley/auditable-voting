@@ -1,7 +1,24 @@
+@import "./fonts/tamil.css";
+.walkthrough-shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-items: start;
+  gap: 1.5rem;
+  margin-block: 1.5rem;
+}
+.walkthrough-shots > p { grid-column: 1 / -1; margin: 0; }
+.walkthrough-shots figure { min-width: 0; margin: 0; }
+.walkthrough-shots a { display: block; }
+.walkthrough-shots img {
+  display: block; width: auto; height: auto; max-width: 100%; max-height: 21rem;
+  border-radius: 10px; margin-inline: auto;
+}
+.walkthrough-shots figcaption { margin-top: .75rem; font-size: .95rem; line-height: 1.6; }
+
 .guide-language {
   display: flex; align-items: center; justify-content: flex-end; gap: .75rem;
   box-sizing: border-box; max-width: 76rem; margin: 0 auto; padding: .75rem 1rem;
-  font: 600 .95rem/1.5 system-ui, sans-serif;
+  font: 600 .95rem/1.5 "Noto Sans Tamil", system-ui, sans-serif;
 }
 .guide-language select {
   border-radius: .6rem; border: 1px solid currentColor;
@@ -14,7 +31,7 @@
   color-scheme: light dark;
   --bg: #f5f8f8; --card: #fff; --ink: #162d36; --line: #c9dada; --accent: #006660;
   margin: 0; background: var(--bg); color: var(--ink);
-  font: 1.06rem/1.7 system-ui, sans-serif; overflow-wrap: anywhere;
+  font: 1.06rem/1.7 "Noto Sans Tamil", system-ui, sans-serif; overflow-wrap: anywhere;
 }
 @media (prefers-color-scheme: dark) {
   .guide-edition { --bg: #091116; --card: #101d26; --ink: #edf6f6; --line: #334b55; --accent: #48dfce; }

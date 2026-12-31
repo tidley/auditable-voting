@@ -468,7 +468,9 @@ export async function runBatch(opts) {
       continue;
     }
     try {
-      const message = buildAdmissionEmail(row, opts.subject || "", languages);
+      // A shared account must not send organiser-supplied free text.
+      const invitation = opts.fixedInvitation ? { ...row, name: "", questionnaireTitle: "Auditable Voting" } : row;
+      const message = buildAdmissionEmail(invitation, opts.subject || "", languages);
       if (opts.dryRun) {
         results.push({ master: row.master, ok: true, detail: "dry-run (not sent)" });
         dryRunCount += 1;

@@ -1,3 +1,4 @@
+@import "./fonts/tamil.css";
 /* Shared presentation foundation for the application and isolated demo.
    No scripts or external resources; fonts are shipped with the application. */
 /* Keep native menus readable too; their popup chrome remains platform-owned. */
@@ -38,7 +39,7 @@ select option, select optgroup {
 }
 
 :root {
-  --app-font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --app-font-family: 'Plus Jakarta Sans', 'Noto Sans Tamil', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --simple-bg: #070d10;
   --simple-bg-2: #0b1217;
   --simple-surface: #101820;

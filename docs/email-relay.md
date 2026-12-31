@@ -105,6 +105,30 @@ When a relay is configured:
 The relay must allow the app origin in `RELAY_ALLOWED_ORIGINS`. For GitHub Pages,
 that is normally `https://tidley.github.io`.
 
+## Temporary shared SMTP2GO for a small test group
+
+The usual relay requires an organiser allowlist. Use a separate relay process
+and state directory for a shared test account. Set `RELAY_TEMPORARY_VOTER_URL`
+to the exact HTTPS voter page without its query or fragment, for example
+`https://vote.example.org/`. Leave `RELAY_ALLOWED_COORDINATORS` unset.
+Set `RELAY_PUBLIC_URL` to the HTTPS relay origin and `RELAY_ALLOWED_ORIGINS`
+to the organiser site origin. Configure SMTP2GO on the relay only.
+
+Set `VITE_TEMPORARY_EMAIL_RELAY_URL` to the HTTPS relay origin when building
+the web app to offer **SMTP2GO (temporary)** to everyone. Only the URL belongs
+in the client build. Alternatively enter the relay URL under **Remote email relay**.
+Each batch starts with **-**. Selecting the provider checks availability.
+**Send emails** signs a request that shares the file, including addresses
+and codes, with the relay. Manual copying needs no sender.
+
+Anyone can create an organiser key. The relay verifies the signed request and
+checks that the link belongs to that key and the configured voter page.
+It cannot verify recipient consent or that a vote exists. It uses a fixed
+Auditable Voting invitation without names or custom titles. Defaults across
+all organisers are 10 recipients per batch, 30 per rolling day and six batches
+per hour. Retries count towards the limits. Use one process for the shared
+quota. Stop it and remove the web setting after the test.
+
 ## Configuration
 
 | Variable | Purpose | Default |
@@ -112,7 +136,7 @@ that is normally `https://tidley.github.io`.
 | `RELAY_HOST` | Bind address | `127.0.0.1` |
 | `RELAY_PORT` | TCP port | `4320` |
 | `RELAY_PUBLIC_URL` | Public origin used in NIP-98 `u` checks | loopback Host fallback |
-| `RELAY_ALLOWED_COORDINATORS` | Comma-separated npub or hex keys | required |
+| `RELAY_ALLOWED_COORDINATORS` | Comma-separated npub or hex keys | required for normal mode |
 | `RELAY_ALLOWED_ELECTIONS` | Optional comma-separated election IDs | any from an allowed coordinator |
 | `RELAY_ALLOWED_ORIGINS` | Browser origins allowed by CORS | localhost, GitHub Pages, `vote.orangesync.tech` |
 | `RELAY_STATE_DIR` | Ledger, results and rate-limit directory | `../.email-relay-state` |
